@@ -35,8 +35,8 @@ export class GrammaticalQuoteFrame extends Frame<GrammaticalQuoteFrame> {
     readonly end?: WordNode;
 
     accept(token: Token): Step {
-        if (this.start === undefined) return isWord(token, "CA") ? this.consume({ start: particleNode(token) }) : refuse();
-        if (this.text === undefined) return this.push(new TextFrame("quote"));
+        if (this.start === undefined) return isWord(token, "CA") ? this.consumeThenPush(new TextFrame("quote"), { start: particleNode(token) }) : refuse();
+        if (this.text === undefined) return fail("quote read without its text", token.span);
         if (this.end !== undefined) return refuse();
         if (isWord(token, "CAI")) return this.consume({ end: particleNode(token) });
 

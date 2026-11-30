@@ -76,6 +76,8 @@ export class EnumFrame extends Frame<EnumFrame> {
     }
 
     close(): Node {
+        const incomplete = this.form === undefined || this.negation !== undefined || (this.form === "full" && this.sep !== undefined);
+        if (incomplete) return fail("A chain must contain at least one (non erased) verb", this.at);
         const end = this.end ?? elided("PEI", "pei");
         if (this.form === "compact") return { start: this.start, sep: this.sep, items: this.items, end };
         if (this.args !== undefined) return { start: this.start, args: this.args, items: this.items, end };

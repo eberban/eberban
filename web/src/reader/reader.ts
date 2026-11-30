@@ -1,23 +1,38 @@
 // The reader: reads the text one unit at a time and offers each token to the frame on top of the
-// stack (see frames/frame.ts for the contract).
+// stack (see frames/frame.ts for the contract). The stack starts with the root text frame; the
+// text ends when that frame refuses the end of the text.
 //
 // Metadata particles (DU, DI) are not offered on their own: they are held and attached to the
-// next token. The stack starts with the root text frame; the text ends when that frame refuses
-// the end of the text.
+// next token.
+//
+// RA erases the sentence being read in the innermost open text (the root text, a quote or a
+// parenthetical). A sentence that reads to its end is kept, marked erased; any other sentence is
+// replaced by its raw text.
+//
+// When a word fits nowhere, the innermost open text turns to gibberish: the reader skips
+// space-separated chunks, looking only for RA, which erases the sentence, or, after a space, the
+// CAI or DAI closing the quote or parenthetical, which keeps the gibberish as a node of its text.
+// A quote whose text ends in gibberish at the end of the text has its CAI elided.
 
-import { MisplacedMetadata, wordToken } from "./tokens.ts";
+import { wordToken } from "./tokens.ts";
 import type { Metadata, Node, Token, WordNode } from "./tokens.ts";
 import { ReadError, readUnit } from "./words.ts";
+import type { Warning, Word } from "./words.ts";
 import { readForeign } from "./modes.ts";
-import type { Warning } from "./words.ts";
+import { Source } from "./source.ts";
 import type { Span } from "./source.ts";
 import { last } from "./frames/frame.ts";
 import type { Reading } from "./frames/frame.ts";
+import { FrameError, closeDownTo, feed } from "./frames/stack.ts";
 import { TextFrame } from "./frames/text.ts";
 
 export type ReadResult =
     | { kind: "tree"; tree: Node; warnings: Warning[] }
     | { kind: "error"; message: string; span: Span; warnings: Warning[] };
+
+export function read(text: string): ReadResult {
+    return new Reader(text).run();
+}
 
 // Messages for a token left over once the root text has ended.
 const UNMATCHED: Record<string, string> = {
@@ -30,115 +45,257 @@ const UNMATCHED: Record<string, string> = {
 };
 const UNMATCHED_RESUME = "Failed to resume binding. Note that while leading SI can differ, anything following a ZI must match";
 
-// Upper bound on frame steps for one token, against a frame that would never decide.
-const MAX_STEPS_PER_TOKEN = 10_000;
+// The particle closing gibberish, per kind of text.
+const CLOSERS: Record<string, string> = { quote: "cai", parenthetical: "dai" };
 
-export function read(text: string): ReadResult {
-    const warnings: Warning[] = [];
-    let stack: Reading[] = [new TextFrame("root")];
-    let pre: Metadata[] = [];
-    let scope: WordNode | undefined;
 
-    try {
-        for (let pos = 0; ;) {
-            const mode = last(stack)?.mode ?? "normal";
-            let token: Token;
+interface Gibberish {
+    // Index in the stack of the text it belongs to.
+    text: number;
+    // The error that started it, and where it starts.
+    message: string;
+    span: Span;
+    from: number;
+}
 
-            if (mode === "foreign") {
-                const foreign = readForeign(text, pos, true);
-                if (foreign.kind === "pending") throw new Error("a final text cannot be pending");
-                if (foreign.kind === "error") return { kind: "error", message: foreign.message, span: foreign.span, warnings };
-                pos = foreign.span[1];
-                token = foreign;
-            } else {
-                const result = readUnit(text, pos, true, mode === "spelling" ? "spelling" : "normal");
-                if (result.kind === "pending") throw new Error("a final text cannot be pending");
-                warnings.push(...result.warnings);
-                if (result.kind === "error") return { kind: "error", message: result.message, span: result.span, warnings };
-                pos = result.span[1];
+class Reader {
+    private readonly text: string;
+    private stack: Reading[] = [new TextFrame("root")];
+    private pos = 0;
+    private pre: Metadata[] = [];
+    private scope?: WordNode;
+    private gibberish?: Gibberish;
+    private readonly warnings: Warning[] = [];
+    private result?: ReadResult;
 
-                const unit = result.unit;
-                if (unit.kind === "sentence-eraser" || unit.kind === "chain-eraser") {
-                    return { kind: "error", message: "Erasers are not read yet", span: result.span, warnings };
-                }
-                if (unit.kind === "syllable") {
-                    token = { kind: "syllable", text: unit.text, span: result.span };
-                } else if (unit.kind === "end") {
-                    if (scope !== undefined || pre.length > 0) return { kind: "error", message: "Metadata (DI) must be followed by a word", span: result.span, warnings };
-                    token = { kind: "end", span: result.span };
-                } else {
-                    const word = wordToken(unit.word, []);
-                    if (mode === "normal" && word.family === "DU") {
-                        if (scope !== undefined) return { kind: "error", message: "DU must be followed by DI", span: word.span, warnings };
-                        scope = word.node;
-                        continue;
-                    }
-                    if (mode === "normal" && word.family === "DI") {
-                        pre = [...pre, scope !== undefined ? { scope, meta: word.node } : { meta: word.node }];
-                        scope = undefined;
-                        continue;
-                    }
-                    if (scope !== undefined) return { kind: "error", message: "DU must be followed by DI", span: scope.span, warnings };
-                    token = { ...word, pre };
-                    pre = [];
-                }
-            }
+    constructor(text: string) {
+        this.text = text;
+    }
 
-            const offered = offer(stack, token, warnings);
-            if (offered.kind === "stack") {
-                stack = offered.stack;
-                continue;
-            }
-            const leftover = offered.leftover;
-            if (leftover.kind !== "end") return { kind: "error", message: unmatched(leftover), span: leftover.span, warnings };
-            const tree = isEmptyText(offered.root) ? {} : offered.root;
-            return { kind: "tree", tree, warnings };
+    run(): ReadResult {
+        // Each round reads at least one unit or leaves a text, so this bound is never reached.
+        const maxRounds = 4 * (this.text.length + 2);
+        for (let round = 0; ; round++) {
+            if (round > maxRounds) throw new Error(`the reader stopped advancing at ${this.pos} in ${JSON.stringify(this.text)}`);
+            if (this.result !== undefined) return this.result;
+            if (this.gibberish !== undefined) this.skipGibberish(this.gibberish);
+            else this.step();
         }
-    } catch (e) {
-        if (e instanceof ReadError || e instanceof MisplacedMetadata) return { kind: "error", message: e.message, span: e.span, warnings };
-        throw e;
+    }
+
+    // # Normal reading
+
+    private step(): void {
+        const before = this.stack;
+        // Gibberish starts at the metadata held before the unit, if any.
+        const [held] = this.pre;
+        const start = held !== undefined ? (held.scope ?? held.meta).span[0] : (this.scope?.span[0] ?? this.pos);
+        let read: { token?: Token; from: number };
+        try {
+            read = this.nextToken();
+        } catch (e) {
+            if (!(e instanceof ReadError)) throw e;
+            return this.enterGibberish(before, e, start);
+        }
+        if (read.token !== undefined) this.offerOrGibberish(read.token, read.from);
+    }
+
+    // The next token, or undefined when the unit was metadata or RA. `from`: where the unit starts.
+    private nextToken(): { token?: Token; from: number } {
+        const mode = last(this.stack)?.mode ?? "normal";
+        const spacesStart = this.pos;
+        if (mode === "foreign") {
+            const foreign = readForeign(this.text, this.pos, true);
+            if (foreign.kind === "pending") throw new Error("a final text cannot be pending");
+            if (foreign.kind === "error") throw new ReadError(foreign.message, foreign.span);
+            this.pos = foreign.span[1];
+            return { token: foreign, from: foreign.span[0] };
+        }
+
+        const result = readUnit(this.text, this.pos, true, mode === "spelling" ? "spelling" : "normal");
+        if (result.kind === "pending") throw new Error("a final text cannot be pending");
+        this.warnings.push(...result.warnings);
+        if (result.kind === "error") throw new ReadError(result.message, result.span);
+        const from = result.span[0];
+        this.pos = result.span[1];
+
+        const unit = result.unit;
+        switch (unit.kind) {
+            case "sentence-eraser":
+                this.erase(unit.text, spacesStart);
+                return { from };
+            case "chain-eraser":
+                return { token: { kind: "chain-eraser", span: result.span }, from };
+            case "syllable":
+                return { token: { kind: "syllable", text: unit.text, span: result.span }, from };
+            case "end":
+                if (this.scope !== undefined || this.pre.length > 0) throw new ReadError("Metadata (DI) must be followed by a word", result.span);
+                return { token: { kind: "end", span: result.span }, from };
+            case "word":
+                return { token: this.withMetadata(unit.word, mode === "normal"), from };
+        }
+    }
+
+    // The token of a word, with the metadata held before it. Metadata particles are held, and
+    // give no token, unless they are quoted.
+    private withMetadata(unitWord: Word, takesMetadata: boolean): Token | undefined {
+        const word = wordToken(unitWord, []);
+        if (takesMetadata && word.family === "DU") {
+            if (this.scope !== undefined) throw new ReadError("DU must be followed by DI", word.span);
+            this.scope = word.node;
+            return undefined;
+        }
+        if (takesMetadata && word.family === "DI") {
+            this.pre = [...this.pre, this.scope !== undefined ? { scope: this.scope, meta: word.node } : { meta: word.node }];
+            this.scope = undefined;
+            return undefined;
+        }
+        if (this.scope !== undefined) throw new ReadError("DU must be followed by DI", this.scope.span);
+        const token = { ...word, pre: this.pre };
+        this.pre = [];
+        return token;
+    }
+
+    // Offer a token to the stack, which changes only when every frame step succeeds.
+    private offer(token: Token): void {
+        const fed = feed(this.stack, token);
+        if (fed.kind === "ended") {
+            if (fed.leftover.kind !== "end") throw new ReadError(unmatched(fed.leftover), fed.leftover.span);
+            this.warnings.push(...fed.warnings);
+            this.result = { kind: "tree", tree: isEmptyText(fed.node) ? {} : fed.node, warnings: this.warnings };
+            return;
+        }
+        this.stack = fed.stack;
+        this.warnings.push(...fed.warnings);
+    }
+
+    // Offer a token, turning to gibberish when it fits nowhere. The gibberish belongs to the
+    // innermost text still open when the token failed: the token may have closed texts before
+    // failing. A token left over by the root text fails in the root text.
+    private offerOrGibberish(token: Token, from: number, onError: Reading[] = this.stack): void {
+        try {
+            this.offer(token);
+        } catch (e) {
+            if (!(e instanceof ReadError)) throw e;
+            const open = e instanceof FrameError ? e.frames : onError.slice(0, 1);
+            this.enterGibberish(open.some(f => f instanceof TextFrame) ? open : onError, e, from);
+        }
+    }
+
+    // # RA
+
+    // RA read normally: the sentence being read is erased, kept if it reads to its end.
+    private erase(eraser: string, restEnd: number): void {
+        this.pre = [];
+        this.scope = undefined;
+        const index = innermostText(this.stack);
+        const text = this.textAt(index);
+        let closed: TextFrame | undefined;
+        if (this.stack.length - 1 > index) {
+            try {
+                closed = this.closedDownTo(index);
+            } catch (e) {
+                if (!(e instanceof ReadError)) throw e;
+            }
+        }
+        const erased = closed !== undefined ? closed.erasedLast(eraser) : text.erasedInvalid(this.raw(text.open?.restStart ?? restEnd, restEnd), eraser);
+        this.stack = [...this.stack.slice(0, index), erased];
+    }
+
+    // The text at `index` after closing every frame above it, as if the text ended here.
+    private closedDownTo(index: number): TextFrame {
+        const text = closeDownTo(this.stack, index)[index];
+        if (!(text instanceof TextFrame)) throw new Error("the innermost text is not a text frame");
+        return text;
+    }
+
+    // # Gibberish
+
+    private enterGibberish(stack: Reading[], error: ReadError, from: number): void {
+        this.stack = stack;
+        this.pre = [];
+        this.scope = undefined;
+        this.gibberish = { text: innermostText(stack), message: error.message, span: error.span, from };
+        this.pos = from;
+    }
+
+    private skipGibberish(gibberish: Gibberish): void {
+        const src = new Source(this.text, true);
+        const closer = CLOSERS[this.textAt(gibberish.text).context];
+        for (let p = chunkEnd(src, this.pos); ;) {
+            let start = p;
+            while (src.isSpaceChar(start)) start++;
+            if (src.atEnd(start)) return this.endInGibberish(gibberish, start);
+
+            if (start > p) {
+                const unit = readUnit(this.text, p, true);
+                if (unit.kind === "unit" && unit.unit.kind === "sentence-eraser") return this.eraseGibberish(gibberish, unit.unit.text, unit.span, p);
+                if (unit.kind === "unit" && unit.unit.kind === "word" && unit.unit.word.family === "Particle" && unit.unit.word.word === closer) {
+                    return this.closeGibberish(gibberish, wordToken(unit.unit.word, []), unit.span);
+                }
+            }
+            p = chunkEnd(src, start);
+        }
+    }
+
+    private eraseGibberish(gibberish: Gibberish, eraser: string, span: Span, restEnd: number): void {
+        const text = this.textAt(gibberish.text);
+        const rest = this.raw(text.open?.restStart ?? gibberish.from, restEnd);
+        this.stack = [...this.stack.slice(0, gibberish.text), text.erasedInvalid(rest, eraser)];
+        this.gibberish = undefined;
+        this.pos = span[1];
+    }
+
+    // Keep the gibberish in its quote or parenthetical, then offer the token closing it. If that
+    // fails, the text around is in gibberish.
+    private closeGibberish(gibberish: Gibberish, token: Token, span: Span): void {
+        const text = this.textAt(gibberish.text);
+        const content = this.raw(text.open?.start ?? gibberish.from, span[0]);
+        const outside = this.stack.slice(0, gibberish.text);
+        this.stack = [...outside, text.withGibberish(content, gibberish.message)];
+        this.warnings.push({ message: `Ungrammatical text in a ${text.context}: ${gibberish.message}`, span: gibberish.span });
+        this.gibberish = undefined;
+        this.pos = span[1];
+        this.offerOrGibberish(token, span[0], outside);
+    }
+
+    private endInGibberish(gibberish: Gibberish, end: number): void {
+        if (this.textAt(gibberish.text).context === "root") {
+            this.result = { kind: "error", message: gibberish.message, span: gibberish.span, warnings: this.warnings };
+            return;
+        }
+        this.closeGibberish(gibberish, { kind: "end", span: [end, end] }, [end, end]);
+    }
+
+    // # Helpers
+
+    private textAt(index: number): TextFrame {
+        const text = this.stack[index];
+        if (!(text instanceof TextFrame)) throw new Error(`no text frame at ${index}`);
+        return text;
+    }
+
+    private raw(start: number, end: number): string {
+        return this.text.slice(start, Math.max(start, end)).trim();
     }
 }
 
-// Offer a token to the stack. When the root text refuses a token, the text has ended: returns its
-// node and the token it refused.
-function offer(start: Reading[], token: Token, warnings: Warning[]): { kind: "stack"; stack: Reading[] } | { kind: "ended"; root: Node; leftover: Token } {
-    let stack = start;
-    const queue: Token[] = [token];
-    for (let steps = 0; ; steps++) {
-        if (steps > MAX_STEPS_PER_TOKEN) throw new Error(`no frame decided on ${JSON.stringify(token)}`);
-        const current = queue.shift();
-        if (current === undefined) return { kind: "stack", stack };
-        const top = last(stack);
-        if (top === undefined) throw new Error("offered a token to an empty stack");
+function innermostText(stack: Reading[]): number {
+    for (let i = stack.length - 1; i >= 0; i--) if (stack[i] instanceof TextFrame) return i;
+    throw new Error("no text frame on the stack");
+}
 
-        const step = top.accept(current);
-        const below = stack.slice(0, -1);
-        switch (step.kind) {
-            case "consume":
-                stack = [...below, step.frame];
-                break;
-            case "push":
-                stack = [...below, step.frame, step.child.startingAt(current.span)];
-                queue.unshift(...(step.replay ?? []), current);
-                break;
-            case "refuse": {
-                warnings.push(...(step.warnings ?? []));
-                const node = (step.frame ?? top).close();
-                const parent = last(below);
-                if (parent === undefined) return { kind: "ended", root: node, leftover: step.replay?.[0] ?? current };
-                stack = [...below.slice(0, -1), parent.childDone(node)];
-                queue.unshift(...(step.replay ?? []), current);
-                break;
-            }
-        }
-    }
+// The end of the chunk of non-space characters at pos.
+function chunkEnd(src: Source, pos: number): number {
+    let end = pos;
+    while (!src.atEnd(end) && !src.isSpaceChar(end)) end++;
+    return end;
 }
 
 function unmatched(token: Token): string {
     if (token.kind === "resume") return UNMATCHED_RESUME;
     if (token.kind === "word") return UNMATCHED[token.family] ?? `Unexpected ${token.family} "${String(token.node.word ?? token.node.symbol ?? "")}"`;
-    return "Unexpected end of text";
+    return `Unexpected ${token.kind}`;
 }
 
 function isEmptyText(text: Node): boolean {

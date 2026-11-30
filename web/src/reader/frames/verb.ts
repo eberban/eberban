@@ -116,7 +116,7 @@ export class DefinableFrame extends Frame<DefinableFrame> {
     }
 
     close(): Node {
-        if (this.last === undefined) return fail("Expected a definable word", [0, 0]);
+        if (this.last === undefined || this.afterPI) return fail("PI must be followed by a definable word", this.at);
         if (this.last.mi) {
             if (this.namespace.length === 0 && this.miStart) return this.last.node;
             return fail("A namespaced word must end with a definable word (root, compound, freeform variable or GI)", spanOf(this.last.node));

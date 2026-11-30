@@ -7,6 +7,7 @@
 import { Frame, refuse } from "./frame.ts";
 import type { Reading, Step } from "./frame.ts";
 import { ChainFrame } from "./chain.ts";
+import { readTokens } from "./stack.ts";
 import { isWord, particleNode, startsVerb } from "../tokens.ts";
 import type { Node, Token, WordToken } from "../tokens.ts";
 
@@ -30,8 +31,9 @@ export class DefinitionFrame extends Frame<DefinitionFrame> {
     }
 
     close(): Node {
-        // Only reached with a chain: any token, even the end of the text, pushes the chain first.
-        return this.args !== undefined ? { args: this.args, chain: this.chain } : { chain: this.chain };
+        // Closed before any token showed what the held particles were: they start the chain.
+        const chain = this.chain ?? readTokens(new ChainFrame({ single: false }).startingAt(this.at), this.held);
+        return this.args !== undefined ? { args: this.args, chain } : { chain };
     }
 }
 

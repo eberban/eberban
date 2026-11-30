@@ -12,10 +12,6 @@ import { read } from "./reader.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const corpusDir = join(here, "..", "grammar", "corpus");
 
-// Constructs the reader does not read yet.
-const PENDING_KINDS = new Set([]);
-const PENDING_MESSAGES = ["not read yet"];
-
 // Warnings about structure; morphology warnings are compared by words.test.js.
 const SYNTAX_WARNINGS = ["Non text-final CAI"];
 const syntaxWarnings = warnings => warnings.map(w => w.message).filter(m => SYNTAX_WARNINGS.some(s => m.startsWith(s)));
@@ -30,12 +26,10 @@ function pegResult(text) {
     }
 }
 
-// Whether the tree holds a construct the reader does not read yet.
-function hasPending(node) {
-    if (Array.isArray(node)) return node.some(hasPending);
+function hasGibberish(node) {
+    if (Array.isArray(node)) return node.some(hasGibberish);
     if (typeof node !== "object" || node === null) return false;
-    if (PENDING_KINDS.has(node.kind) || String(node.kind).startsWith("Erased") || node.erased !== undefined) return true;
-    return Object.values(node).some(hasPending);
+    return node.kind === "Gibberish" || Object.values(node).some(hasGibberish);
 }
 
 function corpusTexts() {
@@ -60,12 +54,12 @@ function dictionaryTexts() {
 function compare(text) {
     const peg = pegResult(text);
     const result = read(text);
-    if (result.kind === "error" && PENDING_MESSAGES.some(m => result.message.includes(m))) return;
     if (peg.error !== undefined) {
+        // Quotes and parentheticals keep the text they cannot read, where the PEG fails.
+        if (result.kind === "tree" && hasGibberish(result.tree)) return;
         expect(result.kind, `PEG fails with: ${peg.error}`).toBe("error");
         return;
     }
-    if (hasPending(peg.tree)) return;
     expect(result.kind === "error" ? result.message : undefined, "no error").toBeUndefined();
     expect(result.tree).toEqual(peg.tree);
     expect(syntaxWarnings(result.warnings)).toEqual(peg.warnings);

@@ -2,6 +2,7 @@
 // metadata particles (DI, scoped by DU) written before it, or the end of the text.
 
 import type { Span } from "./source.ts";
+import { ReadError } from "./words.ts";
 import type { Word } from "./words.ts";
 
 // A node of the output tree, shaped as the PEG grammar shapes it.
@@ -25,7 +26,9 @@ export type Token =
     // The content of a foreign quote, with its delimiter word when it has one.
     | { kind: "foreign"; delim?: string; content: string; span: Span }
     // A syllable of a spelling quote.
-    | { kind: "syllable"; text: string; span: Span };
+    | { kind: "syllable"; text: string; span: Span }
+    // RI, erasing the chain being read.
+    | { kind: "chain-eraser"; span: Span };
 
 export type WordToken = Extract<Token, { kind: "word" }>;
 
@@ -34,6 +37,12 @@ export function wordToken(word: Word, pre: Metadata[]): WordToken {
         ? { family: particleFamily(word.word), word: word.word, span: word.span }
         : { ...word };
     return { kind: "word", family: node.family, word, node, pre, span: word.span };
+}
+
+// Where a word token starts, including the metadata written before it.
+export function wordStart(token: WordToken): number {
+    const [first] = token.pre;
+    return first !== undefined ? (first.scope ?? first.meta).span[0] : token.span[0];
 }
 
 // A particle already read with its metadata and postfixes, offered again as a token.
@@ -52,12 +61,9 @@ export function particleNode(token: WordToken): WordNode {
     return { ...token.node, pre: token.pre };
 }
 
-export class MisplacedMetadata extends Error {
-    readonly span: Span;
-
+export class MisplacedMetadata extends ReadError {
     constructor(token: WordToken) {
-        super(`Metadata (DI) cannot be attached to ${token.family}`);
-        this.span = token.span;
+        super(`Metadata (DI) cannot be attached to ${token.family}`, token.span);
     }
 }
 

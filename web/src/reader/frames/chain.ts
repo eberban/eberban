@@ -41,6 +41,8 @@ interface Entry {
     select?: unknown;
     verb: unknown;
     groups: Group[];
+    // Chains erased by RI before this step, when it starts a chain.
+    erased?: Node[];
 }
 
 interface Group {
@@ -63,6 +65,8 @@ export class ChainFrame extends Frame<ChainFrame> {
     // Steps that a resume can still reach: the current step and the steps it is nested in.
     readonly open: number[] = [];
     readonly negations: WordNode[] = [];
+    // Chains erased by RI, for the step that starts the chain again.
+    readonly erased: Node[] = [];
     readonly phase: Phase = "step";
     // Before a postfix: the phase to return to, and what it is attached to.
     readonly postOf?: { phase: Phase; target: "negation" | "bind" };
@@ -123,6 +127,7 @@ export class ChainFrame extends Frame<ChainFrame> {
         if (isWord(token, "VE")) return this.consume({ entries: this.withGroup(token), phase: "bindStart" });
         if (isWord(token, "BI")) return this.consume({ negations: [particleNode(token)], phase: "negated", negatedAfter: "afterStep" });
         if (isWord(token, "PA") && !this.single) return this.consume({ resumeStart: particleNode(token), phase: "resumeStart" });
+        if (token.kind === "chain-eraser" && !this.single) return { kind: "consume", frame: this.erasedChain() };
         if (this.startsStep(token) && !this.single) return this.push(new VerbFrame({ post: true }), { phase: "verb" });
         return refuse();
     }
@@ -167,7 +172,8 @@ export class ChainFrame extends Frame<ChainFrame> {
         switch (this.phase) {
             case "verb": {
                 const entry: Entry = { negations: this.negations, select: node.select, verb: node.verb, groups: [] };
-                return this.with({ entries: [...this.entries, entry], open: [...this.open, this.entries.length], negations: [], phase: "afterStep" });
+                if (this.erased.length > 0) entry.erased = this.erased;
+                return this.with({ entries: [...this.entries, entry], open: [...this.open, this.entries.length], negations: [], erased: [], phase: "afterStep" });
             }
             case "resumeVerb": {
                 const start = this.resumeStart ?? fail("PA without its particle", this.at);
@@ -201,6 +207,21 @@ export class ChainFrame extends Frame<ChainFrame> {
         return undefined;
     }
 
+    // RI: the chain read since its start is erased. The chain starts at the first step, or at the
+    // last open step negated by BI, which starts a chain of its own.
+    private erasedChain(): ChainFrame {
+        const start = [...this.open].reverse().find(k => (this.entries[k]?.negations.length ?? 0) > 0) ?? 0;
+        const first = this.entries[start] ?? fail("RI without a chain to erase", this.at);
+        const chain = this.build(start, this.entries.length, "bare");
+        return this.with({
+            entries: this.entries.slice(0, start),
+            open: this.open.filter(k => k < start),
+            negations: first.negations,
+            erased: [...(first.erased ?? []), { chain, eraser: "ri" }],
+            phase: "step",
+        });
+    }
+
     close(): Node {
         if (this.phase === "bindStart") return fail(`${this.lastBind()?.start.family === "FI" ? "FI" : "VI"} must be followed by a chain`, this.at);
         if (this.phase === "resumeStart") return fail("PA must be followed by a verb, for which it'll resume bindings to the latest instance up the chains", this.at);
@@ -210,8 +231,9 @@ export class ChainFrame extends Frame<ChainFrame> {
         return this.build(0, this.entries.length);
     }
 
-    // The tree of the step at `index`, from the entries before `end`.
-    private build(index: number, end: number): Node {
+    // The tree of the step at `index`, from the entries before `end`. A `bare` step leaves out
+    // the erased chains and the negation of the chain it starts.
+    private build(index: number, end: number, form: "full" | "bare" = "full"): Node {
         const entry = this.entries[index] ?? fail("missing chain step", this.at);
         const node = stepNode(entry);
 
@@ -230,8 +252,10 @@ export class ChainFrame extends Frame<ChainFrame> {
         }
         if (resumes.length > 0) node.resume = oneOrMany(resumes);
 
-        if (entry.negations.length === 0) return node;
-        return { ...node, wide_negation: oneOrMany(entry.negations) };
+        if (form === "bare") return node;
+        const chain = entry.erased !== undefined ? { erased: entry.erased, ...node } : node;
+        if (entry.negations.length === 0) return chain;
+        return { ...chain, wide_negation: oneOrMany(entry.negations) };
     }
 
     // The first entry from `from` that resumes the step at `index` or one before it.

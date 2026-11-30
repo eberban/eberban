@@ -37,7 +37,8 @@ export interface Reading {
 
 export type Step =
     | { kind: "consume"; frame: Reading }
-    | { kind: "push"; frame: Reading; child: Reading; replay?: Token[] }
+    // `consumed`: the token belongs to this frame, the child starts after it.
+    | { kind: "push"; frame: Reading; child: Reading; replay?: Token[]; consumed?: boolean }
     // `frame`: the state to close, when it differs from the refusing frame.
     | { kind: "refuse"; replay?: Token[]; frame?: Reading; warnings?: Warning[] };
 
@@ -69,6 +70,11 @@ export abstract class Frame<Self extends Frame<Self>> implements Reading {
 
     protected push(child: Reading, changes?: Partial<Self>, replay?: Token[]): Step {
         return { kind: "push", frame: Object.assign(this.blank(), this, changes ?? {}), child, replay };
+    }
+
+    // Consume the token, and start a child frame for what follows it.
+    protected consumeThenPush(child: Reading, changes?: Partial<Self>): Step {
+        return { kind: "push", frame: Object.assign(this.blank(), this, changes ?? {}), child, consumed: true };
     }
 
     // Offer the token to another state of this frame, which closes in its place if it refuses.

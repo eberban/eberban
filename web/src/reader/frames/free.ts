@@ -42,16 +42,12 @@ export class ParentheticalFrame extends Frame<ParentheticalFrame> {
     readonly end?: WordNode;
 
     accept(token: Token): Step {
-        if (this.start === undefined && isWord(token, "DA")) return this.consume({ start: particleNode(token) });
-        if (this.content === undefined) {
-            if (isWord(token, "DAI")) return fail("Parenthetical cannot be empty", token.span);
-            return this.push(new TextFrame("parenthetical"));
-        }
-        if (this.end === undefined) {
-            if (!isWord(token, "DAI")) return fail("Unclosed parenthetical (missing dai)", token.span);
-            return this.consume({ end: particleNode(token) });
-        }
-        return refuse();
+        if (this.start === undefined) return isWord(token, "DA") ? this.consumeThenPush(new TextFrame("parenthetical"), { start: particleNode(token) }) : refuse();
+        if (this.content === undefined) return fail("parenthetical read without its text", token.span);
+        if (this.end !== undefined) return refuse();
+        if (!isWord(token, "DAI")) return fail("Unclosed parenthetical (missing dai)", token.span);
+        if (this.content.flags === undefined && this.content.paragraphs === null) return fail("Parenthetical cannot be empty", token.span);
+        return this.consume({ end: particleNode(token) });
     }
 
     childDone(content: Node): Reading {
