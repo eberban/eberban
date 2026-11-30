@@ -82,7 +82,7 @@ export class SentenceFrame extends Frame<SentenceFrame> {
     accept(token: Token): Step {
         if (this.starter === undefined) {
             if (isWord(token, "A", "O", "NI")) return this.consume({ starter: particleNode(token) });
-            return this.with({ starter: elided("A", "a") }).accept(token);
+            return this.continueAs(this.with({ starter: elided("A", "a") }), token);
         }
         if (this.definition !== undefined) return refuse();
         const family = this.starter.family;

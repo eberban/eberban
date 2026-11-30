@@ -10,6 +10,7 @@ import type { Reading, Step } from "./frame.ts";
 import { postfixFrame } from "./free.ts";
 import { EnumFrame } from "./enum.ts";
 import { BorrowingGroupFrame, NumberFrame } from "./number.ts";
+import { elidedForeignQuote, quoteFrame } from "./quotes.ts";
 import { isWord, particleNode, startsVerb } from "../tokens.ts";
 import type { Node, Token, WordNode, WordToken } from "../tokens.ts";
 
@@ -60,7 +61,10 @@ export class VerbFrame extends Frame<VerbFrame> {
         if (isWord(token, "PE")) return this.push(new EnumFrame());
         if (isWord(token, "Borrowing")) return this.push(new BorrowingGroupFrame());
         if (NUMBER_STARTS.includes(token.family)) return this.push(new NumberFrame());
-        return fail(`${token.family} quotes are not read yet`, token.span);
+        if (isWord(token, "COI")) return this.consume({ base: elidedForeignQuote(token) });
+        const quote = quoteFrame(token);
+        if (quote !== undefined) return this.push(quote);
+        return fail(`${token.family} cannot start a verb`, token.span);
     }
 
     childDone(node: Node): Reading {

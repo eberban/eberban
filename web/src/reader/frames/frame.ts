@@ -13,13 +13,20 @@
 // Frames never change: each step returns a new frame. Errors are thrown as ReadError.
 
 import { ReadError } from "../words.ts";
+import type { Warning } from "../words.ts";
 import type { Span } from "../source.ts";
 import type { Node, Token } from "../tokens.ts";
+
+// How the reader reads the next unit for the frame on top of the stack: words, a quoted word
+// (metadata particles are quoted too, not attached to the next word), the raw content of a
+// foreign quote, or the syllables of a spelling quote.
+export type ReadingMode = "normal" | "quoted" | "foreign" | "spelling";
 
 // What the reader and the parent frames see of a frame.
 export interface Reading {
     // Where the frame starts, set when it is pushed; errors found when closing point there.
     readonly at: Span;
+    readonly mode: ReadingMode;
     accept(token: Token): Step;
     // The node read by this frame, when it ends. Throws when something required is missing.
     close(): Node;
@@ -32,11 +39,12 @@ export type Step =
     | { kind: "consume"; frame: Reading }
     | { kind: "push"; frame: Reading; child: Reading; replay?: Token[] }
     // `frame`: the state to close, when it differs from the refusing frame.
-    | { kind: "refuse"; replay?: Token[]; frame?: Reading };
+    | { kind: "refuse"; replay?: Token[]; frame?: Reading; warnings?: Warning[] };
 
 // Base of the frames. `Self` is the frame's own class, so that copies keep their type.
 export abstract class Frame<Self extends Frame<Self>> implements Reading {
     readonly at: Span = [0, 0];
+    readonly mode: ReadingMode = "normal";
 
     abstract accept(token: Token): Step;
 
@@ -63,13 +71,19 @@ export abstract class Frame<Self extends Frame<Self>> implements Reading {
         return { kind: "push", frame: Object.assign(this.blank(), this, changes ?? {}), child, replay };
     }
 
+    // Offer the token to another state of this frame, which closes in its place if it refuses.
+    protected continueAs(frame: Reading, token: Token): Step {
+        const step = frame.accept(token);
+        return step.kind === "refuse" && step.frame === undefined ? { ...step, frame } : step;
+    }
+
     // An object of this frame's class, with no fields yet.
     private blank(): Self {
         return Object.create(Object.getPrototypeOf(this)) as Self;
     }
 }
 
-export const refuse = (replay?: Token[], frame?: Reading): Step => ({ kind: "refuse", replay, frame });
+export const refuse = (replay?: Token[], frame?: Reading, warnings?: Warning[]): Step => ({ kind: "refuse", replay, frame, warnings });
 
 export function fail(message: string, span: Span): never {
     throw new ReadError(message, span);

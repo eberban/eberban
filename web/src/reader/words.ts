@@ -49,6 +49,8 @@ export type Unit =
     // One or more `ra`, each group separated by spaces: "ra ra".
     | { kind: "sentence-eraser"; text: string }
     | { kind: "chain-eraser" }
+    // A syllable of a spelling quote.
+    | { kind: "syllable"; text: string }
     | { kind: "end" };
 
 export interface Warning {
@@ -72,12 +74,13 @@ export type UnitResult =
     | { kind: "pending" }
     | { kind: "error"; message: string; span: Span; warnings: Warning[] };
 
-// Read the unit starting at `pos`, skipping the spaces before it.
-export function readUnit(text: string, pos: number, final: boolean): UnitResult {
+// Read the unit starting at `pos`, skipping the spaces before it. In a spelling quote, units are
+// syllables, and CEI closing the quote.
+export function readUnit(text: string, pos: number, final: boolean, mode: "normal" | "spelling" = "normal"): UnitResult {
     const source = new Source(text, final);
     const reader = new WordReader(source);
     try {
-        const result = reader.unit(pos);
+        const result = mode === "spelling" ? reader.spellingUnit(pos) : reader.unit(pos);
         if (source.needsMoreInput) return { kind: "pending" };
         return { kind: "unit", ...result, warnings: reader.warnings };
     } catch (e) {
@@ -142,6 +145,35 @@ class WordReader {
         const word = this.attempt(() => this.word(start));
         if (word === undefined) return this.fail(`"${this.chunk(start)}" is not a valid word`, start, this.chunkEnd(start));
         return { unit: { kind: "word", word: word.value }, span: word.value.span, spaceBefore: spaces.space };
+    }
+
+    spellingUnit(pos: number): { unit: Unit; span: Span; spaceBefore: boolean } {
+        const spaces = this.spaces(pos);
+        const start = spaces.end;
+        if (this.src.atEnd(start)) return { unit: { kind: "end" }, span: [start, start], spaceBefore: spaces.space };
+
+        const cei = this.closingCEI(start);
+        if (cei !== undefined) {
+            const word: Word = { family: "Particle", word: "cei", span: [start, cei] };
+            return { unit: { kind: "word", word }, span: word.span, spaceBefore: spaces.space };
+        }
+
+        const onset = this.attempt(() => this.initialPair(start)) ?? this.consonant(start);
+        const onsetValue = onset === undefined ? "" : "value" in onset ? onset.value : onset.letter;
+        const vowels = this.vhowels(onset?.end ?? start);
+        if (vowels === undefined) return this.fail("Expected a syllable, or CEI to close the spelling quote", start, this.chunkEnd(start));
+        return { unit: { kind: "syllable", text: onsetValue + vowels.value }, span: [start, vowels.end], spaceBefore: spaces.space };
+    }
+
+    // The particle cei at pos, returning the position after it.
+    private closingCEI(pos: number): number | undefined {
+        let end = pos;
+        for (const expected of "cei") {
+            const l = this.src.letter(this.src.skipHyphen(end));
+            if (l?.letter !== expected) return undefined;
+            end = l.end;
+        }
+        return this.postWord(end) ? end : undefined;
     }
 
     // Spaces, and the hesitations (a lone n) between them. `space` is false when nothing was read.

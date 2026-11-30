@@ -17,10 +17,15 @@ export interface Metadata extends Node {
 }
 
 export type Token =
-    | { kind: "word"; family: string; node: WordNode; pre: Metadata[]; span: Span }
+    // `word`: the word as written, for quotes; `node`: the word classified, for the tree.
+    | { kind: "word"; family: string; word: Word; node: WordNode; pre: Metadata[]; span: Span }
     | { kind: "end"; span: Span }
     // A PA resume whose verb has been read, looking for the chain step it resumes.
-    | { kind: "resume"; start: WordNode; select?: unknown; verb: unknown; span: Span };
+    | { kind: "resume"; start: WordNode; select?: unknown; verb: unknown; span: Span }
+    // The content of a foreign quote, with its delimiter word when it has one.
+    | { kind: "foreign"; delim?: string; content: string; span: Span }
+    // A syllable of a spelling quote.
+    | { kind: "syllable"; text: string; span: Span };
 
 export type WordToken = Extract<Token, { kind: "word" }>;
 
@@ -28,7 +33,13 @@ export function wordToken(word: Word, pre: Metadata[]): WordToken {
     const node: WordNode = word.family === "Particle"
         ? { family: particleFamily(word.word), word: word.word, span: word.span }
         : { ...word };
-    return { kind: "word", family: node.family, node, pre, span: word.span };
+    return { kind: "word", family: node.family, word, node, pre, span: word.span };
+}
+
+// A particle already read with its metadata and postfixes, offered again as a token.
+export function particleToken(node: WordNode): WordToken {
+    const word: Word = { family: "Particle", word: String(node.word), span: node.span };
+    return { kind: "word", family: node.family, word, node, pre: [], span: node.span };
 }
 
 // Families whose particle may carry metadata written before it. NI reads it and drops it.

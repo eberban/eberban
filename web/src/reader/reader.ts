@@ -8,6 +8,7 @@
 import { MisplacedMetadata, wordToken } from "./tokens.ts";
 import type { Metadata, Node, Token, WordNode } from "./tokens.ts";
 import { ReadError, readUnit } from "./words.ts";
+import { readForeign } from "./modes.ts";
 import type { Warning } from "./words.ts";
 import type { Span } from "./source.ts";
 import { last } from "./frames/frame.ts";
@@ -40,39 +41,50 @@ export function read(text: string): ReadResult {
 
     try {
         for (let pos = 0; ;) {
-            const result = readUnit(text, pos, true);
-            if (result.kind === "pending") throw new Error("a final text cannot be pending");
-            warnings.push(...result.warnings);
-            if (result.kind === "error") return { kind: "error", message: result.message, span: result.span, warnings };
-            pos = result.span[1];
-
-            const unit = result.unit;
-            if (unit.kind === "sentence-eraser" || unit.kind === "chain-eraser") {
-                return { kind: "error", message: "Erasers are not read yet", span: result.span, warnings };
-            }
-
+            const mode = last(stack)?.mode ?? "normal";
             let token: Token;
-            if (unit.kind === "end") {
-                if (scope !== undefined || pre.length > 0) return { kind: "error", message: "Metadata (DI) must be followed by a word", span: result.span, warnings };
-                token = { kind: "end", span: result.span };
+
+            if (mode === "foreign") {
+                const foreign = readForeign(text, pos, true);
+                if (foreign.kind === "pending") throw new Error("a final text cannot be pending");
+                if (foreign.kind === "error") return { kind: "error", message: foreign.message, span: foreign.span, warnings };
+                pos = foreign.span[1];
+                token = foreign;
             } else {
-                const word = wordToken(unit.word, []);
-                if (word.family === "DU") {
-                    if (scope !== undefined) return { kind: "error", message: "DU must be followed by DI", span: word.span, warnings };
-                    scope = word.node;
-                    continue;
+                const result = readUnit(text, pos, true, mode === "spelling" ? "spelling" : "normal");
+                if (result.kind === "pending") throw new Error("a final text cannot be pending");
+                warnings.push(...result.warnings);
+                if (result.kind === "error") return { kind: "error", message: result.message, span: result.span, warnings };
+                pos = result.span[1];
+
+                const unit = result.unit;
+                if (unit.kind === "sentence-eraser" || unit.kind === "chain-eraser") {
+                    return { kind: "error", message: "Erasers are not read yet", span: result.span, warnings };
                 }
-                if (word.family === "DI") {
-                    pre = [...pre, scope !== undefined ? { scope, meta: word.node } : { meta: word.node }];
-                    scope = undefined;
-                    continue;
+                if (unit.kind === "syllable") {
+                    token = { kind: "syllable", text: unit.text, span: result.span };
+                } else if (unit.kind === "end") {
+                    if (scope !== undefined || pre.length > 0) return { kind: "error", message: "Metadata (DI) must be followed by a word", span: result.span, warnings };
+                    token = { kind: "end", span: result.span };
+                } else {
+                    const word = wordToken(unit.word, []);
+                    if (mode === "normal" && word.family === "DU") {
+                        if (scope !== undefined) return { kind: "error", message: "DU must be followed by DI", span: word.span, warnings };
+                        scope = word.node;
+                        continue;
+                    }
+                    if (mode === "normal" && word.family === "DI") {
+                        pre = [...pre, scope !== undefined ? { scope, meta: word.node } : { meta: word.node }];
+                        scope = undefined;
+                        continue;
+                    }
+                    if (scope !== undefined) return { kind: "error", message: "DU must be followed by DI", span: scope.span, warnings };
+                    token = { ...word, pre };
+                    pre = [];
                 }
-                if (scope !== undefined) return { kind: "error", message: "DU must be followed by DI", span: scope.span, warnings };
-                token = { ...word, pre };
-                pre = [];
             }
 
-            const offered = offer(stack, token);
+            const offered = offer(stack, token, warnings);
             if (offered.kind === "stack") {
                 stack = offered.stack;
                 continue;
@@ -90,7 +102,7 @@ export function read(text: string): ReadResult {
 
 // Offer a token to the stack. When the root text refuses a token, the text has ended: returns its
 // node and the token it refused.
-function offer(start: Reading[], token: Token): { kind: "stack"; stack: Reading[] } | { kind: "ended"; root: Node; leftover: Token } {
+function offer(start: Reading[], token: Token, warnings: Warning[]): { kind: "stack"; stack: Reading[] } | { kind: "ended"; root: Node; leftover: Token } {
     let stack = start;
     const queue: Token[] = [token];
     for (let steps = 0; ; steps++) {
@@ -111,6 +123,7 @@ function offer(start: Reading[], token: Token): { kind: "stack"; stack: Reading[
                 queue.unshift(...(step.replay ?? []), current);
                 break;
             case "refuse": {
+                warnings.push(...(step.warnings ?? []));
                 const node = (step.frame ?? top).close();
                 const parent = last(below);
                 if (parent === undefined) return { kind: "ended", root: node, leftover: step.replay?.[0] ?? current };

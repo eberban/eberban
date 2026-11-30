@@ -18,7 +18,7 @@ import type { Reading, Step } from "./frame.ts";
 import { DefinitionFrame, definitionNode, startsDefinition } from "./definition.ts";
 import { postfixFrame } from "./free.ts";
 import { VerbFrame } from "./verb.ts";
-import { elided, isWord, particleNode, startsVerb } from "../tokens.ts";
+import { elided, isWord, particleNode, particleToken, startsVerb } from "../tokens.ts";
 import type { Node, Token, WordNode, WordToken } from "../tokens.ts";
 
 type Phase =
@@ -82,7 +82,7 @@ export class ChainFrame extends Frame<ChainFrame> {
         if (this.resume !== undefined) {
             const placed = this.placed(this.resume);
             if (placed === undefined) return refuse([this.resume], this.with({ resume: undefined }));
-            return placed.accept(token);
+            return this.continueAs(placed, token);
         }
         if (token.kind === "resume") {
             const placed = this.placed(token);
@@ -140,14 +140,15 @@ export class ChainFrame extends Frame<ChainFrame> {
             if (isWord(token, "FI") && after === "afterBind") return this.consume({ entries: this.withBind(token, negation), negations: [], phase: "bindStart" });
         }
         if (this.startsStep(token) && !this.single) return this.push(new VerbFrame({ post: true }), { phase: "verb" });
-        return refuse(this.negations.map(negationToken), this.with({ negations: [], phase: after }));
+        // Given back already read, with their metadata and postfixes.
+        return refuse(this.negations.map(particleToken), this.with({ negations: [], phase: after }));
     }
 
     private acceptAfterBind(token: Token): Step {
         if (isWord(token, "FI")) return this.consume({ entries: this.withBind(token), phase: "bindStart" });
         if (isWord(token, "BI")) return this.consume({ negations: [particleNode(token)], phase: "negated", negatedAfter: "afterBind" });
         if (isWord(token, "VEI")) return this.consume({ entries: this.withGroupEnd(particleNode(token)), phase: "afterStep" });
-        return this.with({ phase: "afterStep" }).accept(token);
+        return this.continueAs(this.with({ phase: "afterStep" }), token);
     }
 
     private acceptBindStart(token: Token): Step {
@@ -308,11 +309,6 @@ function stepNode(entry: Entry): Node {
 function withPost(node: WordNode, post: Node): WordNode {
     const before = Array.isArray(node.post) ? node.post : [];
     return { ...node, post: [...before, post] };
-}
-
-// A BI given back to the frame around, already read with its metadata and postfixes.
-function negationToken(node: WordNode): Token {
-    return { kind: "word", family: "BI", node, pre: [], span: node.span };
 }
 
 // Equality ignoring source spans.

@@ -16,7 +16,7 @@ type Awaiting = "post" | "first" | "item";
 
 export class EnumFrame extends Frame<EnumFrame> {
     readonly start?: WordNode;
-    readonly mode?: "compact" | "full";
+    readonly form?: "compact" | "full";
     // Compact: the BU after PE. Full: the BU before the chain being read.
     readonly sep?: WordNode;
     readonly args?: unknown;
@@ -33,16 +33,16 @@ export class EnumFrame extends Frame<EnumFrame> {
         }
         if (this.end !== undefined) return refuse();
 
-        if (this.mode === undefined) {
+        if (this.form === undefined) {
             const postfix = postfixFrame(token);
             if (postfix !== undefined) return this.push(postfix, { awaiting: "post" });
-            if (isWord(token, "BU")) return this.consume({ mode: "compact", sep: particleNode(token) });
-            return this.push(new DefinitionFrame(), { mode: "full", awaiting: "first" });
+            if (isWord(token, "BU")) return this.consume({ form: "compact", sep: particleNode(token) });
+            return this.push(new DefinitionFrame(), { form: "full", awaiting: "first" });
         }
 
         if (isWord(token, "PEI")) return this.consume({ end: particleNode(token) });
 
-        if (this.mode === "compact") {
+        if (this.form === "compact") {
             if (isWord(token, "BU")) return fail("BU can only appear once, right after PE, in a compact enumeration", token.span);
             if (isWord(token, "BI") && this.negation === undefined) return this.consume({ negation: particleNode(token) });
             if (isWord(token, "SI") || startsVerb(token)) return this.push(new ChainFrame({ single: true }), { awaiting: "item" });
@@ -65,10 +65,10 @@ export class EnumFrame extends Frame<EnumFrame> {
             case "first":
                 return this.with({ args: node.args, items: [{ sep: null, chain: node.chain }], awaiting: undefined });
             case "item": {
-                const item: Node = this.mode === "compact"
+                const item: Node = this.form === "compact"
                     ? (this.negation !== undefined ? { wide_negation: this.negation, chain: node } : { chain: node })
                     : { sep: this.sep, chain: node };
-                return this.with({ items: [...this.items, item], negation: undefined, sep: this.mode === "compact" ? this.sep : undefined, awaiting: undefined });
+                return this.with({ items: [...this.items, item], negation: undefined, sep: this.form === "compact" ? this.sep : undefined, awaiting: undefined });
             }
             default:
                 throw new Error("enumeration got a child it did not push");
@@ -77,7 +77,7 @@ export class EnumFrame extends Frame<EnumFrame> {
 
     close(): Node {
         const end = this.end ?? elided("PEI", "pei");
-        if (this.mode === "compact") return { start: this.start, sep: this.sep, items: this.items, end };
+        if (this.form === "compact") return { start: this.start, sep: this.sep, items: this.items, end };
         if (this.args !== undefined) return { start: this.start, args: this.args, items: this.items, end };
         return { start: this.start, items: this.items, end };
     }
