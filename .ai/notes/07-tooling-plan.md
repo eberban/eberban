@@ -1,13 +1,14 @@
 # Tooling plan
 
-What was agreed with mia in the session of 2026-09-16/17, with the words that agreed it. Items 1,
-2 and 3 are implemented; the rest is not.
+What was agreed with mia in the session of 2026-09-16/17, with the words that agreed it, and the
+incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; the rest is not.
 
 ## Constraints
 
 - mia: "i'd like to avoid breaking up stuff outside of the PEG grammar, or replacing it. PEG
   grammar required a lot of work and it is non trivial to make changes to it". The grammar stays
-  the only parser; tools consume `eberban.peggy.js` output.
+  as is; tools consume the tree it defines. The incremental reader (item 7) is a second parser
+  building the same tree, checked against the PEG.
 - mia, on `.ai/`: "i prefered to use that to not be opinionated on which AI to use". No
   vendor-specific directories in the repository.
 - New tooling in TypeScript inside `web/` so it imports the parser directly (assumption stated to
@@ -19,7 +20,9 @@ What was agreed with mia in the session of 2026-09-16/17, with the words that ag
    complex. at least it would easily catch regression if we ever update the PEG grammar."
    - `web/src/grammar/corpus/*.yaml`, one file per grammar area, format and shape notation in
      the corpus `README.md`. Cases carry `shape` (one-line structure), `error` (message
-     substring), `warning`, `snapshot`, or `todo` for expectations pending a decision.
+     substring), `warning`, `snapshot`, or `todo` for expectations pending a decision. Cases run
+     on the PEG and on the reader; a `reader` block replaces the checks where the reader
+     deliberately differs.
    - `web/src/grammar/corpus-properties.test.js`: every dictionary root and compound parses as
      itself, concatenated roots re-segment.
    - CLI in `web/`: `npm run cli -- parse "<text>"` prints the shape line and glosses,
@@ -60,6 +63,23 @@ What was agreed with mia in the session of 2026-09-16/17, with the words that ag
 6. **Vocabulary tooling.** mia: "why not". `propose-root` (generator + collision check + prefix
    family and vowel-scale patterns + nearest existing forms), `dict add` writing the entry and
    its id. Design guidelines: [09-vocabulary-design.md](09-vocabulary-design.md).
+7. **Incremental reader** (implemented). TypeScript under `web/src/reader/`: reads word by word
+   with a stack of frames, no lookahead and no backtracking, and builds the same tree as the
+   PEG. Error messages may differ. Decisions with mia, 2026-11-30:
+   - Words are read independently of syntax (`a mi vatsla` reads `vatsla`, not `va tsla`).
+   - Grammatical quotes (`ca`, `da`) keep text they cannot read as a `Gibberish` node, with a
+     warning, until `ra` or a spaced `cai`/`dai`. The one deliberate difference in tree shape.
+   - RA erases the whole current sentence of the innermost open text, never past a quote
+     boundary; `ra ra` erases one sentence; `ra` with nothing to erase does nothing.
+   - An empty `ca` quote elides CAI by the same rules as one with sentences: `ca vi mi` is
+     invalid.
+   - DI before RI stays on the erased chain node, with a warning.
+   - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
+     (`mi` may become `mia`); `end()` reads as if the text ended there.
+   - Wired into the CLI (`--reader`), the visual parser (parser selector, status and timings),
+     and the parse corpus. `node src/reader/fuzz.mjs` lists divergences on random texts.
+   - Open: digits in gibberish; a completion query (what may come next), usages to define
+     first.
 
 ## Not agreed, listed for completeness
 
