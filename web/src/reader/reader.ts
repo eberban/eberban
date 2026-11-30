@@ -13,6 +13,10 @@
 // space-separated chunks, looking only for RA, which erases the sentence, or, after a space, the
 // CAI or DAI closing the quote or parenthetical, which keeps the gibberish as a node of its text.
 // A quote whose text ends in gibberish at the end of the text has its CAI elided.
+//
+// The text can be fed in pieces. A state never changes: feeding returns a new state, which reads
+// as far as the text allows deciding. The tail that more input could change (`mi` may become
+// `mia`) stays pending until more text comes or the text ends.
 
 import { wordToken } from "./tokens.ts";
 import type { Metadata, Node, Token, WordNode } from "./tokens.ts";
@@ -25,14 +29,66 @@ import { last } from "./frames/frame.ts";
 import type { Reading } from "./frames/frame.ts";
 import { FrameError, closeDownTo, feed } from "./frames/stack.ts";
 import { TextFrame } from "./frames/text.ts";
+import type { TextContext } from "./frames/text.ts";
 
 export type ReadResult =
     | { kind: "tree"; tree: Node; warnings: Warning[] }
     | { kind: "error"; message: string; span: Span; warnings: Warning[] };
 
+// `gibberish`: the innermost open text is skipping words that fit nowhere. In the root text, only
+// RA can bring the reading back.
+export type ReadStatus =
+    | { kind: "reading" }
+    | { kind: "gibberish"; context: TextContext; message: string; span: Span };
+
 export function read(text: string): ReadResult {
-    return new Reader(text).run();
+    return start().feed(text).end();
 }
+
+export function start(): ReaderState {
+    return new ReaderState(new Reader(""));
+}
+
+export class ReaderState {
+    private readonly reader: Reader;
+
+    constructor(reader: Reader) {
+        this.reader = reader;
+    }
+
+    feed(chunk: string): ReaderState {
+        const reader = this.reader.copy(chunk);
+        reader.run("open");
+        return new ReaderState(reader);
+    }
+
+    // The result if the text ended here.
+    end(): ReadResult {
+        const result = this.reader.copy("").run("final");
+        if (result === undefined) throw new Error("a final reading must give a result");
+        return result;
+    }
+
+    get text(): string {
+        return this.reader.text;
+    }
+
+    // Where the text stops being decided.
+    get decided(): number {
+        return this.reader.decided;
+    }
+
+    get pending(): string {
+        return this.reader.text.slice(this.reader.decided);
+    }
+
+    get status(): ReadStatus {
+        return this.reader.status;
+    }
+}
+
+// Whether the text may still grow.
+type Ending = "open" | "final";
 
 // Messages for a token left over once the root text has ended.
 const UNMATCHED: Record<string, string> = {
@@ -59,61 +115,88 @@ interface Gibberish {
 }
 
 class Reader {
-    private readonly text: string;
+    text: string;
     private stack: Reading[] = [new TextFrame("root")];
     private pos = 0;
     private pre: Metadata[] = [];
     private scope?: WordNode;
     private gibberish?: Gibberish;
-    private readonly warnings: Warning[] = [];
+    private warnings: Warning[] = [];
     private result?: ReadResult;
+    private ending: Ending = "open";
 
     constructor(text: string) {
         this.text = text;
     }
 
-    run(): ReadResult {
+    // A copy reading the text followed by `more`.
+    copy(more: string): Reader {
+        const copy = Object.assign(new Reader(this.text + more), this);
+        copy.text = this.text + more;
+        copy.warnings = [...this.warnings];
+        return copy;
+    }
+
+    get decided(): number {
+        return this.pos;
+    }
+
+    get status(): ReadStatus {
+        const gibberish = this.gibberish;
+        if (gibberish === undefined) return { kind: "reading" };
+        return { kind: "gibberish", context: this.textAt(gibberish.text).context, message: gibberish.message, span: gibberish.span };
+    }
+
+    // Read until the result, or until the rest cannot be decided yet.
+    run(ending: Ending): ReadResult | undefined {
+        this.ending = ending;
         // Each round reads at least one unit or leaves a text, so this bound is never reached.
         const maxRounds = 4 * (this.text.length + 2);
         for (let round = 0; ; round++) {
             if (round > maxRounds) throw new Error(`the reader stopped advancing at ${this.pos} in ${JSON.stringify(this.text)}`);
             if (this.result !== undefined) return this.result;
-            if (this.gibberish !== undefined) this.skipGibberish(this.gibberish);
-            else this.step();
+            const progress = this.gibberish !== undefined ? this.skipGibberish(this.gibberish) : this.step();
+            if (progress === "pending") return undefined;
         }
+    }
+
+    private get final(): boolean {
+        return this.ending === "final";
     }
 
     // # Normal reading
 
-    private step(): void {
+    private step(): "pending" | undefined {
         const before = this.stack;
         // Gibberish starts at the metadata held before the unit, if any.
         const [held] = this.pre;
         const start = held !== undefined ? (held.scope ?? held.meta).span[0] : (this.scope?.span[0] ?? this.pos);
-        let read: { token?: Token; from: number };
+        let read: { token?: Token; from: number } | "pending";
         try {
             read = this.nextToken();
         } catch (e) {
             if (!(e instanceof ReadError)) throw e;
-            return this.enterGibberish(before, e, start);
+            this.enterGibberish(before, e, start);
+            return;
         }
+        if (read === "pending") return read;
         if (read.token !== undefined) this.offerOrGibberish(read.token, read.from);
     }
 
-    // The next token, or undefined when the unit was metadata or RA. `from`: where the unit starts.
-    private nextToken(): { token?: Token; from: number } {
+    // The next token, or no token when the unit was metadata or RA. `from`: where the unit starts.
+    private nextToken(): { token?: Token; from: number } | "pending" {
         const mode = last(this.stack)?.mode ?? "normal";
         const spacesStart = this.pos;
         if (mode === "foreign") {
-            const foreign = readForeign(this.text, this.pos, true);
-            if (foreign.kind === "pending") throw new Error("a final text cannot be pending");
+            const foreign = readForeign(this.text, this.pos, this.final);
+            if (foreign.kind === "pending") return "pending";
             if (foreign.kind === "error") throw new ReadError(foreign.message, foreign.span);
             this.pos = foreign.span[1];
             return { token: foreign, from: foreign.span[0] };
         }
 
-        const result = readUnit(this.text, this.pos, true, mode === "spelling" ? "spelling" : "normal");
-        if (result.kind === "pending") throw new Error("a final text cannot be pending");
+        const result = readUnit(this.text, this.pos, this.final, mode === "spelling" ? "spelling" : "normal");
+        if (result.kind === "pending") return "pending";
         this.warnings.push(...result.warnings);
         if (result.kind === "error") throw new ReadError(result.message, result.span);
         const from = result.span[0];
@@ -219,23 +302,39 @@ class Reader {
         this.pos = from;
     }
 
-    private skipGibberish(gibberish: Gibberish): void {
-        const src = new Source(this.text, true);
+    // Skip chunks up to the one ending the gibberish. When the rest cannot be decided yet, the
+    // reading resumes from the end of the last chunk skipped.
+    private skipGibberish(gibberish: Gibberish): "pending" | undefined {
+        const src = new Source(this.text, this.final);
         const closer = CLOSERS[this.textAt(gibberish.text).context];
         for (let p = chunkEnd(src, this.pos); ;) {
             let start = p;
             while (src.isSpaceChar(start)) start++;
-            if (src.atEnd(start)) return this.endInGibberish(gibberish, start);
+            if (src.atEnd(start)) {
+                if (!this.final) return this.pendingAt(p);
+                this.endInGibberish(gibberish, start);
+                return;
+            }
 
             if (start > p) {
-                const unit = readUnit(this.text, p, true);
-                if (unit.kind === "unit" && unit.unit.kind === "sentence-eraser") return this.eraseGibberish(gibberish, unit.unit.text, unit.span, p);
+                const unit = readUnit(this.text, p, this.final);
+                if (unit.kind === "pending") return this.pendingAt(p);
+                if (unit.kind === "unit" && unit.unit.kind === "sentence-eraser") {
+                    this.eraseGibberish(gibberish, unit.unit.text, unit.span, p);
+                    return;
+                }
                 if (unit.kind === "unit" && unit.unit.kind === "word" && unit.unit.word.family === "Particle" && unit.unit.word.word === closer) {
-                    return this.closeGibberish(gibberish, wordToken(unit.unit.word, []), unit.span);
+                    this.closeGibberish(gibberish, wordToken(unit.unit.word, []), unit.span);
+                    return;
                 }
             }
             p = chunkEnd(src, start);
         }
+    }
+
+    private pendingAt(pos: number): "pending" {
+        this.pos = pos;
+        return "pending";
     }
 
     private eraseGibberish(gibberish: Gibberish, eraser: string, span: Span, restEnd: number): void {

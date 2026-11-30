@@ -34,6 +34,7 @@ export function readForeign(text: string, pos: number, final: boolean): ForeignR
     const after = delimiter.span[1];
     if (src.char(after) !== "[") {
         const spaced = openingBracket(src, after);
+        if (src.needsMoreInput) return { kind: "pending" };
         if (spaced !== undefined) return { kind: "error", message: "No space is allowed between the delimiter word and [", span: [after, spaced] };
         return { kind: "error", message: NO_CONTENT, span: delimiter.span };
     }
