@@ -19,7 +19,7 @@ import { DefinitionFrame, definitionNode, startsDefinition } from "./definition.
 import { postfixFrame } from "./free.ts";
 import { VerbFrame } from "./verb.ts";
 import { elided, isWord, particleNode, particleToken, startsVerb } from "../tokens.ts";
-import type { Node, Token, WordNode, WordToken } from "../tokens.ts";
+import type { Metadata, Node, Token, WordNode, WordToken } from "../tokens.ts";
 
 type Phase =
     | "step" // expecting a step: at the start, or after BI
@@ -127,7 +127,7 @@ export class ChainFrame extends Frame<ChainFrame> {
         if (isWord(token, "VE")) return this.consume({ entries: this.withGroup(token), phase: "bindStart" });
         if (isWord(token, "BI")) return this.consume({ negations: [particleNode(token)], phase: "negated", negatedAfter: "afterStep" });
         if (isWord(token, "PA") && !this.single) return this.consume({ resumeStart: particleNode(token), phase: "resumeStart" });
-        if (token.kind === "chain-eraser" && !this.single) return { kind: "consume", frame: this.erasedChain() };
+        if (token.kind === "chain-eraser" && !this.single) return { kind: "consume", frame: this.erasedChain(token.pre) };
         if (this.startsStep(token) && !this.single) return this.push(new VerbFrame({ post: true }), { phase: "verb" });
         return refuse();
     }
@@ -209,15 +209,16 @@ export class ChainFrame extends Frame<ChainFrame> {
 
     // RI: the chain read since its start is erased. The chain starts at the first step, or at the
     // last open step negated by BI, which starts a chain of its own.
-    private erasedChain(): ChainFrame {
+    private erasedChain(pre: Metadata[]): ChainFrame {
         const start = [...this.open].reverse().find(k => (this.entries[k]?.negations.length ?? 0) > 0) ?? 0;
         const first = this.entries[start] ?? fail("RI without a chain to erase", this.at);
         const chain = this.build(start, this.entries.length, "bare");
+        const erased: Node = pre.length > 0 ? { chain, eraser: "ri", pre } : { chain, eraser: "ri" };
         return this.with({
             entries: this.entries.slice(0, start),
             open: this.open.filter(k => k < start),
             negations: first.negations,
-            erased: [...(first.erased ?? []), { chain, eraser: "ri" }],
+            erased: [...(first.erased ?? []), erased],
             phase: "step",
         });
     }

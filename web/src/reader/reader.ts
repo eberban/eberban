@@ -208,7 +208,7 @@ class Reader {
                 this.erase(unit.text, spacesStart);
                 return { from };
             case "chain-eraser":
-                return { token: { kind: "chain-eraser", span: result.span }, from };
+                return { token: this.eraserWithMetadata(result.span), from };
             case "syllable":
                 return { token: { kind: "syllable", text: unit.text, span: result.span }, from };
             case "end":
@@ -235,6 +235,15 @@ class Reader {
         }
         if (this.scope !== undefined) throw new ReadError("DU must be followed by DI", this.scope.span);
         const token = { ...word, pre: this.pre };
+        this.pre = [];
+        return token;
+    }
+
+    // RI, keeping the metadata held before it, which has nothing to apply to.
+    private eraserWithMetadata(span: Span): Token {
+        if (this.scope !== undefined) throw new ReadError("DU must be followed by DI", this.scope.span);
+        for (const { meta } of this.pre) this.warnings.push({ message: "Metadata (DI) cannot be attached to RI", span: meta.span });
+        const token: Token = { kind: "chain-eraser", pre: this.pre, span };
         this.pre = [];
         return token;
     }

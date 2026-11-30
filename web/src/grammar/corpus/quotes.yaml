@@ -106,4 +106,18 @@
 
 - text: "ca do a"
   error: "A chain must contain at least one"
-  note: an empty chain after a quoted starter is still reported
+  reader:
+    warning: "Ungrammatical text in a quote: A chain must contain at least one"
+  note: an empty chain after a quoted starter is still reported; the reader keeps the quote as gibberish
+
+- text: "ca vi mi"
+  shape: "(a): ca{<empty>}-E[vi: mi-E]"
+  reader:
+    error: "cannot start a quoted text; close the quote with CAI before it"
+  note: an empty quote elides CAI by the same rules as a quote with sentences, so VI cannot close it; the PEG accepts it
+
+- text: "ca ri ba"
+  error: "Expected end of input or free prefix"
+  reader:
+    error: "RI cannot start a quoted text; close the quote with CAI before it"
+  note: RI does not close an empty quote

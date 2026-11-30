@@ -40,10 +40,13 @@ export class GrammaticalQuoteFrame extends Frame<GrammaticalQuoteFrame> {
         if (this.end !== undefined) return refuse();
         if (isWord(token, "CAI")) return this.consume({ end: particleNode(token) });
 
-        // CAI is elided. A quote at the very end of the text that read nothing is an empty text.
+        // CAI is elided, with the same rules whether the quoted text is empty or not. A quote at
+        // the very end of the text that read nothing is an empty text.
         if (token.kind === "end") return refuse(undefined, isEmptyText(this.text) ? this.with({ text: {} }) : undefined);
-        if (token.kind === "word" && !isEmptyText(this.text) && !ELIDES_CAI.includes(token.family)) {
-            return fail(`${token.family} cannot follow a sentence; close the quote with CAI before it`, token.span);
+        if (token.kind !== "word" || !ELIDES_CAI.includes(token.family)) {
+            const name = token.kind === "word" ? token.family : token.kind === "chain-eraser" ? "RI" : token.kind;
+            const after = isEmptyText(this.text) ? "start a quoted text" : "follow a sentence";
+            return fail(`${name} cannot ${after}; close the quote with CAI before it`, token.span);
         }
         const warnings = hasSeveralSentences(this.text) ? [{ message: ELIDED_CAI_WARNING, span: token.span }] : undefined;
         return refuse(undefined, undefined, warnings);

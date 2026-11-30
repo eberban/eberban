@@ -1,8 +1,9 @@
 # Parse corpus
 
-Hand-written cases run against the PEG parser by `../corpus.test.js`. Each `.yaml` file is a list
-of cases. Their purpose is regression protection when `eberban.peggy` changes, a catalogue of edge
-cases, and a base of verified example sentences.
+Hand-written cases run against the PEG parser and the incremental reader (`../../reader/`) by
+`../corpus.test.js`. Each `.yaml` file is a list of cases. Their purpose is regression protection
+when `eberban.peggy` or the reader changes, a catalogue of edge cases, and a base of verified
+example sentences.
 
 ## Case format
 
@@ -17,10 +18,12 @@ cases, and a base of verified example sentences.
   snapshot: true                               # optional: full JSON snapshot under __snapshots__/
   todo: "numbers chain through A"              # optional: expectation is right per the sources but
                                                # not met yet; registered as a todo, not run
+  reader:                                      # optional: checks replacing the ones above when
+    warning: "Ungrammatical text in a quote"   # the reader runs the case
 ```
 
 `error` and the other checks are exclusive: an `error` case only checks the failure. `text` may be
-`""` for the empty input.
+`""` for the empty input. Snapshots are written by the PEG; the reader must build the same tree.
 
 ## Shape notation
 
@@ -39,6 +42,7 @@ are dropped.
 | `ke ka be: chain` | argument list (sentence, bind, or `pe`) |
 | `bi (chain)` | wide negation of the rest of the chain |
 | `{chain ri}` | erased chain segment; `... ra` erased sentence; `~ra` erased invalid text |
+| `~{text}` | ungrammatical text kept in a quote or parenthetical (reader only) |
 | `... ^pa duna[vo: mo]` | PA resume; the verb after `^pa` names the step resumed |
 | `e(tian sa)`, `e(i(ber ban) ban)`, `er(a b c)` | compounds with parsed prefix |
 | `u(mia entropi)`, `i(alis)` | borrowing group, freeform variable |

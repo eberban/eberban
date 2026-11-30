@@ -63,6 +63,8 @@ class Shaper {
             }
             case "Erased Invalid":
                 return `~${s.eraser}`;
+            case "Gibberish":
+                return `~{${s.content}}`;
             default:
                 return unknown(s);
         }

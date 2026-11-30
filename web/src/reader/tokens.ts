@@ -27,8 +27,8 @@ export type Token =
     | { kind: "foreign"; delim?: string; content: string; span: Span }
     // A syllable of a spelling quote.
     | { kind: "syllable"; text: string; span: Span }
-    // RI, erasing the chain being read.
-    | { kind: "chain-eraser"; span: Span };
+    // RI, erasing the chain being read, with the metadata written before it.
+    | { kind: "chain-eraser"; pre: Metadata[]; span: Span };
 
 export type WordToken = Extract<Token, { kind: "word" }>;
 

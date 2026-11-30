@@ -25,15 +25,22 @@ function hasGibberish(node) {
     return node.kind === "Gibberish" || Object.values(node).some(hasGibberish);
 }
 
+const RI_METADATA = "Metadata (DI) cannot be attached to RI";
+const EMPTY_QUOTE_NOT_CLOSED = "cannot start a quoted text; close the quote with CAI before it";
+
 function compare(text) {
     const peg = pegResult(text);
     const result = read(text);
     if (peg.error !== undefined) {
         // Quotes and parentheticals keep the text they cannot read, where the PEG fails.
         if (result.kind === "tree" && hasGibberish(result.tree)) return;
+        // Metadata before RI stays on the erased chain, with a warning.
+        if (result.kind === "tree" && result.warnings.some(w => w.message === RI_METADATA)) return;
         expect(result.kind, `PEG fails with: ${peg.error}`).toBe("error");
         return;
     }
+    // An empty quote elides CAI only before the same words as a quote with sentences.
+    if (result.kind === "error" && result.message.includes(EMPTY_QUOTE_NOT_CLOSED)) return;
     expect(result.kind === "error" ? result.message : undefined, "no error").toBeUndefined();
     expect(result.tree).toEqual(peg.tree);
     expect(syntaxWarnings(result.warnings)).toEqual(peg.warnings);
