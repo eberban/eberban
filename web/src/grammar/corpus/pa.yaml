@@ -68,6 +68,44 @@
     shape: "a: mi-E > #(to)-A > meon-E ^pa #(3)-A[vo: mo-E]"
   note: a TI word is resumed by its digit
 
+- text: "a mi di duna meon pa duna vo mo"
+  error: "Failed to resume"
+  reader:
+    shape: "a: mi-E > di:duna-A > meon-E ^pa duna-A[vo: mo-E]"
+  note: PA ignores metadata attached before the verb
+
+- text: "a mi duna meon pa di duna vo mo"
+  error: "Failed to resume"
+  reader:
+    shape: "a: mi-E > duna-A > meon-E ^pa di:duna-A[vo: mo-E]"
+  note: metadata on the resumed verb is ignored too
+
+- text: "a mi duna de gali meon pa duna vo mo"
+  error: "Failed to resume"
+  reader:
+    shape: "a: mi-E > duna+de(gali)-A > meon-E ^pa duna-A[vo: mo-E]"
+  note: PA ignores an interjection after the verb
+
+- text: "a mi ca a mo de gali cai meon pa ca a mo cai vo mo"
+  error: "Failed to resume"
+  note: metadata in the text of a quote is part of the quote
+
+- text: "a pe buri meon ri bure meon pei pa pe bure meon pei"
+  error: "Failed to resume"
+  reader:
+    shape: "a: pe({buri=A > meon-E ri} bure-A > meon-E)-A ^pa pe(bure-A > meon-E)-A"
+  note: PA compares what remains after RI erasures
+
+- text: "a pe bure meon pei pa pe buri meon ri bure meon pei"
+  error: "Failed to resume"
+  reader:
+    shape: "a: pe(bure-A > meon-E)-A ^pa pe({buri=A > meon-E ri} bure-A > meon-E)-A"
+  note: an erasure in the resumed verb is ignored too
+
+- text: "a ca a pe buri ri bure pei cai meon pa ca a pe bure pei cai"
+  error: "Failed to resume"
+  note: RI erasures in the text of a quote are part of the quote
+
 - text: "a mi co [3] meon pa co [to] vo mo"
   error: "Failed to resume"
   note: a digit in a foreign quote is raw text, not its TI word

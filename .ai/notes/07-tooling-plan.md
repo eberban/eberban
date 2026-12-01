@@ -110,6 +110,11 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      foreign quotes: their content is raw text. The PEG gives digits no `word`, so its PA
      compares `3` and `to` as different verbs. mia, paraphrased (2026-12-01): reading a digit is
      the same as reading its TI word, well delimited.
+   - PA ignores the metadata attached to the verbs it compares (DI, DU, DE, DA) and the chains
+     erased by RI in them, except inside the text of a `ca` quote: a quote is opaque, compared
+     as quoted. The PEG compares them. mia (2026-12-01): the PA comparison must ignore attached
+     metadata; PA compares only what remains after erasure. A PA inside a quote reads as
+     anywhere else.
    - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
      (`mi` may become `mia`); `end()` reads as if the text ended there.
    - Wired into the CLI (`--reader`), the visual parser (parser selector, status and timings),

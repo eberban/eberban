@@ -360,8 +360,20 @@ function bindNode(bind: Bind): Node {
     return defined(bind.negation) ? { wide_negation: bind.negation, ...node } : node;
 }
 
-// Equality ignoring source spans and how digits are written: a digit equals its TI word.
+// Equality ignoring source spans, how digits are written (a digit equals its TI word), attached
+// metadata and chains erased by RI, except in the text of a quote, which is compared as quoted.
 function sameStructure(a: unknown, b: unknown): boolean {
-    const noSpan = (key: string, value: unknown) => (key === "span" || key === "symbol" ? undefined : value);
-    return JSON.stringify(a, noSpan) === JSON.stringify(b, noSpan);
+    return JSON.stringify(comparable(a, false)) === JSON.stringify(comparable(b, false));
+}
+
+function comparable(value: unknown, quoted: boolean): unknown {
+    if (Array.isArray(value)) return value.map(v => comparable(v, quoted));
+    if (typeof value !== "object" || value === null) return value;
+    const inQuote = "kind" in value && value.kind === "GrammaticalQuote";
+    const kept = Object.entries(value).flatMap(([key, child]): [string, unknown][] => {
+        if (key === "span" || key === "symbol") return [];
+        if (!quoted && (key === "pre" || key === "post" || key === "erased")) return [];
+        return [[key, comparable(child, quoted || (inQuote && key === "text"))]];
+    });
+    return Object.fromEntries(kept);
 }

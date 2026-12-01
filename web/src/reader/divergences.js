@@ -55,6 +55,14 @@ function negatesBind(node) {
     return Object.values(node).some(negatesBind);
 }
 
+// Whether some node carries metadata (DI, DU before it, DE, DA after it).
+function hasMetadata(node) {
+    if (Array.isArray(node)) return node.some(hasMetadata);
+    if (typeof node !== "object" || node === null) return false;
+    if (Array.isArray(node.pre) || Array.isArray(node.post)) return true;
+    return Object.values(node).some(hasMetadata);
+}
+
 // The tree with the TI word of each digit removed, as the PEG builds it.
 function withoutDigitWords(node) {
     if (Array.isArray(node)) return node.map(withoutDigitWords);
@@ -98,6 +106,8 @@ export function decidedDivergence(text, peg, result) {
         if (UNMATCHED_CLOSER.test(peg.error) && /\bra\b/.test(text)) return "RA erases a word that fits nowhere";
         if (peg.error.startsWith(NO_VERB) && negatesBind(result.tree)) return "the PEG reads BI before FI as negating a step";
         if (peg.error.startsWith(UNMATCHED_RESUME) && /[0-9]/.test(text)) return "PA resumes a digit with its TI word";
+        if (peg.error.startsWith(UNMATCHED_RESUME) && hasMetadata(result.tree)) return "PA ignores attached metadata";
+        if (peg.error.startsWith(UNMATCHED_RESUME) && /\bri\b/.test(text)) return "PA ignores chains erased by RI";
         return undefined;
     }
     if (result.kind === "tree" && postsTwice(peg.tree)) return "the PEG posts an interjection twice";
