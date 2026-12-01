@@ -137,7 +137,8 @@ class WordReader {
         const start = spaces.end;
         if (this.src.atEnd(start)) return { unit: { kind: "end" }, span: [start, start], spaceBefore: spaces.space };
 
-        if (spaces.space) {
+        // The start of the text counts as a space.
+        if (spaces.space || start === 0) {
             const eraser = this.sentenceEraser(start) ?? this.chainEraser(start);
             if (eraser !== undefined) return { unit: eraser.value, span: [start, eraser.end], spaceBefore: true };
         }

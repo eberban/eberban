@@ -58,6 +58,11 @@ describe("RA", () => {
         expect(sentences(nested("a mi ca ra cai"))).toEqual(["Erased Invalid:"]);
     });
 
+    it("erases nothing at the start of the text", () => {
+        expect(sentences(tree("ra a mi"))).toEqual(["Erased Invalid:", "A Sentence"]);
+        expect(sentences(tree("rara a mi"))).toEqual(["Erased Invalid:", "A Sentence"]);
+    });
+
     it("needs the next sentence starter written", () => {
         expect(read("a mi ra mo").kind).toBe("error");
     });
