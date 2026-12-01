@@ -20,14 +20,14 @@
 // as far as the text allows deciding. The tail that more input could change (`mi` may become
 // `mia`) stays pending until more text comes or the text ends.
 
-import { wordToken } from "./tokens.ts";
+import { isEmptyText, wordToken } from "./tokens.ts";
 import type { Metadata, Node, Token, WordNode } from "./tokens.ts";
 import { ReadError, readUnit } from "./words.ts";
 import type { Warning, Word } from "./words.ts";
 import { readForeign } from "./modes.ts";
 import { Source } from "./source.ts";
 import type { Span } from "./source.ts";
-import { last } from "./frames/frame.ts";
+import { defined, last, missing } from "./util.ts";
 import type { Reading } from "./frames/frame.ts";
 import { FrameError, closeDownTo, feed } from "./frames/stack.ts";
 import { SentenceFrame, TextFrame } from "./frames/text.ts";
@@ -67,7 +67,7 @@ export class ReaderState {
     // The result if the text ended here.
     end(): ReadResult {
         const result = this.reader.copy("").run("final");
-        if (result === undefined) throw new Error("a final reading must give a result");
+        if (missing(result)) throw new Error("a final reading must give a result");
         return result;
     }
 
@@ -147,8 +147,9 @@ class Reader {
 
     get status(): ReadStatus {
         const gibberish = this.gibberish;
-        if (gibberish === undefined) return { kind: "reading" };
-        return { kind: "gibberish", context: this.textAt(gibberish.text).context, message: gibberish.message, span: gibberish.span };
+        if (missing(gibberish)) return { kind: "reading" };
+        const { context } = this.textAt(gibberish.text);
+        return { kind: "gibberish", context, message: gibberish.message, span: gibberish.span };
     }
 
     // Read until the result, or until the rest cannot be decided yet.
@@ -158,8 +159,8 @@ class Reader {
         const maxRounds = 4 * (this.text.length + 2);
         for (let round = 0; ; round++) {
             if (round > maxRounds) throw new Error(`the reader stopped advancing at ${this.pos} in ${JSON.stringify(this.text)}`);
-            if (this.result !== undefined) return this.result;
-            const progress = this.gibberish !== undefined ? this.skipGibberish(this.gibberish) : this.step();
+            if (defined(this.result)) return this.result;
+            const progress = defined(this.gibberish) ? this.skipGibberish(this.gibberish) : this.step();
             if (progress === "pending") return undefined;
         }
     }
@@ -183,13 +184,17 @@ class Reader {
             return;
         }
         if (read === "pending") return read;
-        if (read.token !== undefined) this.offerOrGibberish(read.token, held ?? read.from);
+        if (defined(read.token)) this.offerOrGibberish(read.token, held ?? read.from);
+    }
+
+    private get holdsMetadata(): boolean {
+        return defined(this.scope) || this.pre.length > 0;
     }
 
     // Where the metadata held starts, if any.
     private heldStart(): number | undefined {
         const [held] = this.pre;
-        return held !== undefined ? (held.scope ?? held.meta).span[0] : this.scope?.span[0];
+        return defined(held) ? (held.scope ?? held.meta).span[0] : this.scope?.span[0];
     }
 
     // The next token, or no token when the unit was metadata or RA. `from`: where the unit starts.
@@ -221,7 +226,7 @@ class Reader {
             case "syllable":
                 return { token: { kind: "syllable", text: unit.text, span: result.span }, from };
             case "end":
-                if (this.scope !== undefined || this.pre.length > 0) throw new ReadError("Metadata (DI) must be followed by a word", result.span);
+                if (this.holdsMetadata) throw new ReadError("Metadata (DI) must be followed by a word", result.span);
                 return { token: { kind: "end", span: result.span }, from };
             case "word":
                 return { token: this.withMetadata(unit.word, mode === "normal"), from };
@@ -233,16 +238,17 @@ class Reader {
     private withMetadata(unitWord: Word, takesMetadata: boolean): Token | undefined {
         const word = wordToken(unitWord, []);
         if (takesMetadata && word.family === "DU") {
-            if (this.scope !== undefined) throw new ReadError("DU must be followed by DI", word.span);
+            if (defined(this.scope)) throw new ReadError("DU must be followed by DI", word.span);
             this.scope = word.node;
             return undefined;
         }
         if (takesMetadata && word.family === "DI") {
-            this.pre = [...this.pre, this.scope !== undefined ? { scope: this.scope, meta: word.node } : { meta: word.node }];
+            const meta = defined(this.scope) ? { scope: this.scope, meta: word.node } : { meta: word.node };
+            this.pre = [...this.pre, meta];
             this.scope = undefined;
             return undefined;
         }
-        if (this.scope !== undefined) throw new ReadError("DU must be followed by DI", this.scope.span);
+        if (defined(this.scope)) throw new ReadError("DU must be followed by DI", this.scope.span);
         const token = { ...word, pre: this.pre };
         this.pre = [];
         return token;
@@ -250,7 +256,7 @@ class Reader {
 
     // RI, keeping the metadata held before it, which has nothing to apply to.
     private eraserWithMetadata(span: Span): Token {
-        if (this.scope !== undefined) throw new ReadError("DU must be followed by DI", this.scope.span);
+        if (defined(this.scope)) throw new ReadError("DU must be followed by DI", this.scope.span);
         for (const { meta } of this.pre) this.warnings.push({ message: "Metadata (DI) cannot be attached to RI", span: meta.span });
         const token: Token = { kind: "chain-eraser", pre: this.pre, span };
         this.pre = [];
@@ -290,9 +296,9 @@ class Reader {
         const index = innermostText(error.frames);
         const text = error.frames[index];
         const reading = before[index];
-        if (text instanceof TextFrame && text.open === undefined && reading instanceof TextFrame && reading.open !== undefined) {
-            return before.slice(0, index + 1);
-        }
+        // The token closed the sentence before failing: the gibberish starts at that sentence.
+        const closedSentence = text instanceof TextFrame && missing(text.open) && reading instanceof TextFrame && defined(reading.open);
+        if (closedSentence) return before.slice(0, index + 1);
         return error.frames;
     }
 
@@ -306,30 +312,37 @@ class Reader {
         this.scope = undefined;
         const index = innermostText(this.stack);
         const text = this.textAt(index);
-        let closed: TextFrame | undefined;
-        if (this.stack.length - 1 > index && !(text.open !== undefined && held !== undefined)) {
-            try {
-                closed = this.closedDownTo(index);
-            } catch (e) {
-                if (!(e instanceof ReadError)) throw e;
-            }
-        }
-        // Without an open sentence, the frames closed are a paragraph's postfixes, kept on its PO.
+        const framesAbove = this.stack.length - 1 > index;
+        const sentenceBeforeMetadata = defined(text.open) && defined(held);
+        const closed = framesAbove && !sentenceBeforeMetadata ? this.tryClosingDownTo(index) : undefined;
+
         let erased: TextFrame;
-        if (closed === undefined) {
+        if (missing(closed)) {
+            // Not read to its end: replaced by its raw text, after its starter and its postfixes.
             const open = openSentence(this.stack, index, held ?? restEnd);
-            const postfix = this.stack[index + 1]?.at[0];
-            erased = text.erasedInvalid(this.raw(open?.restStart ?? postfix ?? held ?? restEnd, restEnd), eraser, open?.starter ?? null);
-        } else if (text.open !== undefined) erased = closed.erasedLast(eraser);
-        else erased = closed.erasedInvalid(this.raw(held ?? restEnd, restEnd), eraser);
+            const postfixStart = this.stack[index + 1]?.at[0];
+            const restStart = open?.restStart ?? postfixStart ?? held ?? restEnd;
+            erased = text.erasedInvalid(this.raw(restStart, restEnd), eraser, open?.starter ?? null);
+        } else if (defined(text.open)) {
+            erased = closed.erasedLast(eraser);
+        } else {
+            // Without an open sentence, the frames closed are a paragraph's postfixes, kept on its PO.
+            erased = closed.erasedInvalid(this.raw(held ?? restEnd, restEnd), eraser);
+        }
         this.stack = [...this.stack.slice(0, index), erased];
     }
 
-    // The text at `index` after closing every frame above it, as if the text ended here.
-    private closedDownTo(index: number): TextFrame {
-        const text = closeDownTo(this.stack, index)[index];
-        if (!(text instanceof TextFrame)) throw new Error("the innermost text is not a text frame");
-        return text;
+    // The text at `index` after closing every frame above it, as if the text ended here, or
+    // undefined when a frame cannot close.
+    private tryClosingDownTo(index: number): TextFrame | undefined {
+        try {
+            const text = closeDownTo(this.stack, index)[index];
+            if (!(text instanceof TextFrame)) throw new Error("the innermost text is not a text frame");
+            return text;
+        } catch (e) {
+            if (!(e instanceof ReadError)) throw e;
+            return undefined;
+        }
     }
 
     // # Gibberish
@@ -359,15 +372,19 @@ class Reader {
                 return;
             }
 
-            if (start > 0 && src.isSpaceChar(start - 1)) {
-                const unit = readUnit(this.text, p, this.final);
-                if (unit.kind === "pending") return this.pendingAt(p);
-                if (unit.kind === "unit" && unit.unit.kind === "sentence-eraser") {
-                    this.eraseGibberish(gibberish, unit.unit.text, unit.span, p);
+            // Only RA or the closer after a space ends the gibberish.
+            const afterSpace = start > 0 && src.isSpaceChar(start - 1);
+            if (afterSpace) {
+                const read = readUnit(this.text, p, this.final);
+                if (read.kind === "pending") return this.pendingAt(p);
+                const unit = read.kind === "unit" ? read.unit : undefined;
+                if (unit?.kind === "sentence-eraser") {
+                    this.eraseGibberish(gibberish, unit.text, read.span, p);
                     return;
                 }
-                if (unit.kind === "unit" && unit.unit.kind === "word" && unit.unit.word.family === "Particle" && unit.unit.word.word === closer) {
-                    this.closeGibberish(gibberish, wordToken(unit.unit.word, []), unit.span);
+                const isCloser = unit?.kind === "word" && unit.word.family === "Particle" && unit.word.word === closer;
+                if (isCloser) {
+                    this.closeGibberish(gibberish, wordToken(unit.word, []), read.span);
                     return;
                 }
             }
@@ -384,7 +401,8 @@ class Reader {
         const text = this.textAt(gibberish.text);
         const open = gibberish.open ?? text.open;
         const rest = this.raw(open?.restStart ?? gibberish.from, restEnd);
-        this.stack = [...this.stack.slice(0, gibberish.text), text.erasedInvalid(rest, eraser, open?.starter ?? null)];
+        const erased = text.erasedInvalid(rest, eraser, open?.starter ?? null);
+        this.stack = [...this.stack.slice(0, gibberish.text), erased];
         this.gibberish = undefined;
         this.pos = span[1];
     }
@@ -427,22 +445,27 @@ class Reader {
 // their end. The rest starts after them: at the postfix still open, else at `next`.
 function openSentence(stack: Reading[], index: number, next: number): OpenSentence | undefined {
     const text = stack[index];
-    if (!(text instanceof TextFrame) || text.open === undefined) return undefined;
+    if (!(text instanceof TextFrame) || missing(text.open)) return undefined;
     const open = text.open;
     const sentence = stack[index + 1];
-    if (open.starter === null || !(sentence instanceof SentenceFrame) || sentence.starter === undefined) return open;
-    if (sentence.restStart !== undefined) return { ...open, starter: sentence.starter, restStart: sentence.restStart };
+    const withStarter = open.starter !== null && sentence instanceof SentenceFrame && defined(sentence.starter);
+    if (!withStarter) return open;
+    const at = (starter: Node, restStart: number): OpenSentence => ({ ...open, starter, restStart });
+
+    // Past the postfixes: the rest starts after them.
+    if (defined(sentence.restStart)) return at(sentence.starter, sentence.restStart);
     const child = stack[index + 2];
-    if (child === undefined) return { ...open, starter: sentence.starter, restStart: next };
+    if (missing(child)) return at(sentence.starter, next);
+    // In a postfix: kept on the starter if it can close, else part of the rest.
     if (sentence.awaiting === "post") {
         try {
             const closed = closeDownTo(stack, index + 1)[index + 1];
-            if (closed instanceof SentenceFrame && closed.starter !== undefined) return { ...open, starter: closed.starter, restStart: next };
+            if (closed instanceof SentenceFrame && defined(closed.starter)) return at(closed.starter, next);
         } catch (e) {
             if (!(e instanceof ReadError)) throw e;
         }
     }
-    return { ...open, starter: sentence.starter, restStart: child.at[0] };
+    return at(sentence.starter, child.at[0]);
 }
 
 function innermostText(stack: Reading[]): number {
@@ -459,10 +482,7 @@ function chunkEnd(src: Source, pos: number): number {
 
 function unmatched(token: Token): string {
     if (token.kind === "resume") return UNMATCHED_RESUME;
-    if (token.kind === "word") return UNMATCHED[token.family] ?? `Unexpected ${token.family} "${String(token.node.word ?? token.node.symbol ?? "")}"`;
-    return `Unexpected ${token.kind}`;
-}
-
-function isEmptyText(text: Node): boolean {
-    return text.flags === undefined && text.paragraphs === null;
+    if (token.kind !== "word") return `Unexpected ${token.kind}`;
+    const written = String(token.node.word ?? token.node.symbol ?? "");
+    return UNMATCHED[token.family] ?? `Unexpected ${token.family} "${written}"`;
 }

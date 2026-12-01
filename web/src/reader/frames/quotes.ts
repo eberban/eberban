@@ -4,10 +4,10 @@
 // - foreign quote: CO, then raw content between brackets (see modes.ts); COI alone is elided;
 // - spelling quote: CE, syllables, then CEI.
 
-import { Frame, fail, refuse } from "./frame.ts";
+import { Frame, fail, refuse, defined, missing } from "./frame.ts";
 import type { Reading, Step } from "./frame.ts";
 import { TextFrame } from "./text.ts";
-import { elided, isWord, particleNode } from "../tokens.ts";
+import { elided, isEmptyText, isWord, particleNode } from "../tokens.ts";
 import type { Node, Token, WordNode, WordToken } from "../tokens.ts";
 
 const ELIDED_CAI_WARNING = "Non text-final CAI is discouraged to be elided when quote contains multiple sentences "
@@ -32,16 +32,22 @@ export class GrammaticalQuoteFrame extends Frame<GrammaticalQuoteFrame> {
     readonly end?: WordNode;
 
     accept(token: Token): Step {
-        if (this.start === undefined) return isWord(token, "CA") ? this.consumeThenPush(new TextFrame("quote"), { start: particleNode(token) }) : refuse();
-        if (this.text === undefined) return fail("quote read without its text", token.span);
-        if (this.end !== undefined) return refuse();
+        if (missing(this.start)) {
+            if (!isWord(token, "CA")) return refuse();
+            return this.consumeThenPush(new TextFrame("quote"), { start: particleNode(token) });
+        }
+        if (missing(this.text)) return fail("quote read without its text", token.span);
+        if (defined(this.end)) return refuse();
         if (isWord(token, "CAI")) return this.consume({ end: particleNode(token) });
 
         // CAI is elided: the quoted text gives back only the end of the text and, when it read
         // something, the tokens in ELIDES_CAI. An empty quote is written `ca cai`.
-        if (token.kind === "end") return isEmptyText(this.text) ? fail("Unclosed quote (missing cai)", this.start.span) : refuse();
-        const warnings = hasSeveralSentences(this.text) ? [{ message: ELIDED_CAI_WARNING, span: token.span }] : undefined;
-        return refuse(undefined, undefined, warnings);
+        if (token.kind === "end") {
+            if (isEmptyText(this.text)) return fail("Unclosed quote (missing cai)", this.start.span);
+            return refuse();
+        }
+        if (!hasSeveralSentences(this.text)) return refuse();
+        return refuse(undefined, undefined, [{ message: ELIDED_CAI_WARNING, span: token.span }]);
     }
 
     childDone(text: Node): Reading {
@@ -53,17 +59,14 @@ export class GrammaticalQuoteFrame extends Frame<GrammaticalQuoteFrame> {
     }
 }
 
-function isEmptyText(text: Node): boolean {
-    return text.flags === undefined && text.paragraphs === null;
-}
-
 // Several paragraphs, or several sentences not erased.
 function hasSeveralSentences(text: Node): boolean {
     if (!Array.isArray(text.paragraphs)) return false;
     if (text.paragraphs.length > 1) return true;
     const [paragraph] = text.paragraphs;
     const sentences: unknown[] = Array.isArray(paragraph?.sentences) ? paragraph.sentences : [];
-    return sentences.filter(s => typeof s === "object" && s !== null && !("eraser" in s)).length > 1;
+    const kept = sentences.filter(s => typeof s === "object" && s !== null && !("eraser" in s));
+    return kept.length > 1;
 }
 
 // The quoted word: a native word, a compound or a borrowing.
@@ -74,16 +77,18 @@ export class SingleWordQuoteFrame extends Frame<SingleWordQuoteFrame> {
     readonly word?: unknown;
 
     accept(token: Token): Step {
-        if (this.start === undefined) return isWord(token, "CI") ? this.consume({ start: particleNode(token), mode: "quoted" }) : refuse();
-        if (this.word !== undefined) return refuse();
-        if (token.kind !== "word" || !QUOTABLE.includes(token.word.family)) {
-            return fail("CI must be followed by a native word, a compound or a borrowing", token.span);
+        if (missing(this.start)) {
+            if (!isWord(token, "CI")) return refuse();
+            return this.consume({ start: particleNode(token), mode: "quoted" });
         }
+        if (defined(this.word)) return refuse();
+        const quotable = token.kind === "word" && QUOTABLE.includes(token.word.family);
+        if (!quotable) return fail("CI must be followed by a native word, a compound or a borrowing", token.span);
         return this.consume({ word: token.word, mode: "normal" });
     }
 
     close(): Node {
-        if (this.word === undefined) return fail("CI must be followed by a native word, a compound or a borrowing", this.at);
+        if (missing(this.word)) return fail("CI must be followed by a native word, a compound or a borrowing", this.at);
         return { kind: "SingleWordQuote", start: this.start, word: this.word };
     }
 }
@@ -93,17 +98,18 @@ export class ForeignQuoteFrame extends Frame<ForeignQuoteFrame> {
     readonly content?: Extract<Token, { kind: "foreign" }>;
 
     accept(token: Token): Step {
-        if (this.start === undefined) {
-            return isWord(token, "CO") ? this.consume({ start: particleNode(token), mode: "foreign" }) : refuse();
+        if (missing(this.start)) {
+            if (!isWord(token, "CO")) return refuse();
+            return this.consume({ start: particleNode(token), mode: "foreign" });
         }
-        if (this.content === undefined && token.kind === "foreign") return this.consume({ content: token, mode: "normal" });
+        if (missing(this.content) && token.kind === "foreign") return this.consume({ content: token, mode: "normal" });
         return refuse();
     }
 
     close(): Node {
-        if (this.content === undefined) return fail("Unclosed foreign quote (missing ])", this.at);
+        if (missing(this.content)) return fail("Unclosed foreign quote (missing ])", this.at);
         const { delim, content } = this.content;
-        if (delim !== undefined) return { kind: "ForeignQuote", start: this.start, delim, content };
+        if (defined(delim)) return { kind: "ForeignQuote", start: this.start, delim, content };
         return { kind: "ForeignQuote", start: this.start, content };
     }
 }
@@ -114,10 +120,11 @@ export class SpellingQuoteFrame extends Frame<SpellingQuoteFrame> {
     readonly end?: WordNode;
 
     accept(token: Token): Step {
-        if (this.starter === undefined) {
-            return isWord(token, "CE") ? this.consume({ starter: particleNode(token), mode: "spelling" }) : refuse();
+        if (missing(this.starter)) {
+            if (!isWord(token, "CE")) return refuse();
+            return this.consume({ starter: particleNode(token), mode: "spelling" });
         }
-        if (this.end !== undefined) return refuse();
+        if (defined(this.end)) return refuse();
         if (token.kind === "syllable") return this.consume({ items: [...this.items, token.text] });
         if (isWord(token, "CEI")) {
             if (this.items.length === 0) return fail("A spelling quote needs at least one unit", token.span);
@@ -127,7 +134,7 @@ export class SpellingQuoteFrame extends Frame<SpellingQuoteFrame> {
     }
 
     close(): Node {
-        if (this.end === undefined) return fail("Unclosed spelling quote (missing cei)", this.at);
+        if (missing(this.end)) return fail("Unclosed spelling quote (missing cei)", this.at);
         return { kind: "Spelling Quote", starter: this.starter, items: this.items, end: this.end };
     }
 }

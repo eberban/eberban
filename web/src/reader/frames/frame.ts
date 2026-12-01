@@ -100,6 +100,4 @@ export function oneOrMany<T>(items: T[]): T | T[] {
     return items.length === 1 && items[0] !== undefined ? items[0] : items;
 }
 
-export function last<T>(items: readonly T[]): T | undefined {
-    return items[items.length - 1];
-}
+export { defined, missing, last, replaceLast } from "../util.ts";

@@ -5,6 +5,7 @@
 // the caller must wait instead of deciding.
 
 import { isLetter } from "./letters.ts";
+import { defined, missing } from "./util.ts";
 
 export type Span = [number, number];
 
@@ -47,7 +48,7 @@ export class Source {
     // An Eberban letter, in either case. Repeated letters are one letter.
     letter(pos: number): Letter | undefined {
         const letter = this.char(pos)?.toLowerCase();
-        if (letter === undefined || !isLetter(letter)) return undefined;
+        if (missing(letter) || !isLetter(letter)) return undefined;
         let end = pos + 1;
         while (this.char(end)?.toLowerCase() === letter) end++;
         return { letter, start: pos, end };
@@ -56,13 +57,13 @@ export class Source {
     // Whether the letter at pos is one of `set`.
     letterIn(pos: number, set: string): boolean {
         const l = this.letter(pos);
-        return l !== undefined && set.includes(l.letter);
+        return defined(l) && set.includes(l.letter);
     }
 
     // A hyphen and the line breaks after it, returning the position after them.
     hyphen(pos: number): number | undefined {
         const c = this.char(pos);
-        if (c === undefined || !HYPHENS.includes(c)) return undefined;
+        if (missing(c) || !HYPHENS.includes(c)) return undefined;
         let end = pos + 1;
         for (let c = this.char(end); c === "\n" || c === "\r"; c = this.char(end)) end++;
         return end;
@@ -75,13 +76,13 @@ export class Source {
 
     isDigit(pos: number): boolean {
         const c = this.char(pos);
-        return c !== undefined && DIGITS.includes(c);
+        return defined(c) && DIGITS.includes(c);
     }
 
     // Any character that is not a letter, a digit or a hyphen reads as a space.
     isSpaceChar(pos: number): boolean {
         const c = this.char(pos);
-        if (c === undefined || DIGITS.includes(c) || HYPHENS.includes(c)) return false;
+        if (missing(c) || DIGITS.includes(c) || HYPHENS.includes(c)) return false;
         return !isLetter(c.toLowerCase());
     }
 }

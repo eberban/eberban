@@ -8,12 +8,12 @@
 // - O: a definable word, then its definition;
 // - NI: a definable word.
 
-import { Frame, fail, refuse, last } from "./frame.ts";
+import { Frame, fail, refuse, last, replaceLast, defined, missing } from "./frame.ts";
 import type { Reading, Step } from "./frame.ts";
 import { DefinitionFrame, definitionNode, startsDefinition } from "./definition.ts";
 import { postfixFrame } from "./free.ts";
 import { DefinableFrame } from "./verb.ts";
-import { elided, isWord, particleNode, wordStart } from "../tokens.ts";
+import { elided, isDefinable, isWord, particleNode, tokenStart, withPost } from "../tokens.ts";
 import type { Node, ParticleLike, Token, WordNode } from "../tokens.ts";
 
 interface Paragraph {
@@ -35,7 +35,8 @@ export interface OpenSentence {
 // A PA resume elides it too.
 export const ELIDES_CAI = ["FI", "VEI", "PEI", "BU", "PA", "DAI"];
 
-const ERASED_NEEDS_STARTER ="After erasing a sentence with RA, the following sentence starter cannot be elided (prefix the sentence with A/O/NI)";
+const ERASED_NEEDS_STARTER = "After erasing a sentence with RA, the following sentence starter cannot be elided (prefix the sentence with A/O/NI)";
+const needsDefinable = (family: string) => `${family} must be followed by a definable word (root, compound, freeform variable or GI, possibly namespaced)`;
 
 export class TextFrame extends Frame<TextFrame> {
     readonly context: TextContext;
@@ -54,21 +55,22 @@ export class TextFrame extends Frame<TextFrame> {
     accept(token: Token): Step {
         const paragraph = last(this.paragraphs);
         if (this.afterErasure && startsDefinition(token)) return fail(ERASED_NEEDS_STARTER, token.span);
-        if (paragraph === undefined && isWord(token, "DO")) return this.consume({ flags: [...this.flags, particleNode(token)] });
+        if (missing(paragraph) && isWord(token, "DO")) return this.consume({ flags: [...this.flags, particleNode(token)] });
 
         if (isWord(token, "PO")) {
-            if (paragraph !== undefined && paragraph.sentences.length === 0) return fail("A paragraph must contain at least one sentence", token.span);
+            if (defined(paragraph) && paragraph.sentences.length === 0) return fail("A paragraph must contain at least one sentence", token.span);
             return this.consume({ paragraphs: [...this.paragraphs, { starter: particleNode(token), sentences: [] }], afterErasure: false });
         }
-        if (paragraph?.starter !== undefined && paragraph.sentences.length === 0) {
+        if (defined(paragraph?.starter) && paragraph.sentences.length === 0) {
             const postfix = postfixFrame(token);
-            if (postfix !== undefined) return this.push(postfix, { awaiting: "post" });
+            if (defined(postfix)) return this.push(postfix, { awaiting: "post" });
         }
 
-        const opensParagraph = paragraph === undefined || paragraph.sentences.length === 0;
-        if (isWord(token, "A", "O", "NI") || (opensParagraph && startsDefinition(token))) {
-            const start = token.kind === "word" ? wordStart(token) : token.span[0];
-            const open = isWord(token, "A", "O", "NI")
+        const opensParagraph = missing(paragraph) || paragraph.sentences.length === 0;
+        const starter = isWord(token, "A", "O", "NI");
+        if (starter || (opensParagraph && startsDefinition(token))) {
+            const start = tokenStart(token);
+            const open = starter
                 ? { start, starter: particleNode(token), restStart: token.span[1] }
                 : { start, starter: null, restStart: start };
             return this.push(new SentenceFrame(), { awaiting: "sentence", open, afterErasure: false });
@@ -76,31 +78,36 @@ export class TextFrame extends Frame<TextFrame> {
         return this.context === "root" ? refuse() : this.leaving(token);
     }
 
+    private get empty(): boolean {
+        return this.flags.length === 0 && this.paragraphs.length === 0;
+    }
+
     // A quote or parenthetical text gives back only the tokens that can close it. Any other token
     // fails inside the text, which keeps it as gibberish. A quoted text that read nothing cannot
     // elide CAI: an empty quote is written `ca cai`.
     private leaving(token: Token): Step {
-        if (token.kind === "end" || isWord(token, this.context === "quote" ? "CAI" : "DAI")) return refuse();
-        const empty = this.flags.length === 0 && this.paragraphs.length === 0;
-        if (this.context === "quote" && !empty && (isWord(token, ...ELIDES_CAI) || token.kind === "resume")) return refuse();
-        const name = token.kind === "word" ? token.family :token.kind === "chain-eraser" ? "RI" : token.kind === "resume" ? "PA" : token.kind;
-        const closing = this.context === "quote" ? "the quote" : "the parenthetical";
-        if (empty) {
-            const rule = this.context === "quote" ? `CA: a quote starts with a sentence, or is empty as "ca cai"` : "DA: a parenthetical starts with a sentence";
+        const quote = this.context === "quote";
+        if (token.kind === "end" || isWord(token, quote ? "CAI" : "DAI")) return refuse();
+        const elidesCai = isWord(token, ...ELIDES_CAI) || token.kind === "resume";
+        if (quote && !this.empty && elidesCai) return refuse();
+
+        const name = tokenName(token);
+        if (this.empty) {
+            const rule = quote ? `CA: a quote starts with a sentence, or is empty as "ca cai"` : "DA: a parenthetical starts with a sentence";
             return fail(`${name} cannot come right after ${rule}`, token.span);
         }
+        const closing = quote ? "the quote" : "the parenthetical";
         const previous = last(last(this.paragraphs)?.sentences ?? []);
-        if (previous !== undefined && !("eraser" in previous)) return fail(`${name} cannot continue the sentence or close ${closing}`, token.span);
+        if (defined(previous) && !("eraser" in previous)) return fail(`${name} cannot continue the sentence or close ${closing}`, token.span);
         return fail(`${name} cannot start a sentence or close ${closing}`, token.span);
     }
 
     childDone(node: Node): Reading {
         const paragraph = last(this.paragraphs) ?? { sentences: [] };
-        const rest = this.paragraphs.slice(0, -1);
         if (this.awaiting === "post") {
             const starter = paragraph.starter ?? fail("postfix without PO", this.at);
-            const before = Array.isArray(starter.post) ? starter.post : [];
-            return this.with({ paragraphs: [...rest, { ...paragraph, starter: { ...starter, post: [...before, node] } }], awaiting: undefined });
+            const updated = { ...paragraph, starter: withPost(starter, node) };
+            return this.with({ paragraphs: replaceLast(this.paragraphs, updated), awaiting: undefined });
         }
         return this.withSentence(node).with({ awaiting: undefined, open: undefined });
     }
@@ -110,11 +117,11 @@ export class TextFrame extends Frame<TextFrame> {
     // The last sentence, read to its end, erased by RA.
     erasedLast(eraser: string): TextFrame {
         const paragraph = last(this.paragraphs);
-        const sentence = paragraph !== undefined ? last(paragraph.sentences) : undefined;
-        if (paragraph === undefined || sentence === undefined) return fail("RA without a sentence to erase", this.at);
+        const sentence = last(paragraph?.sentences ?? []);
+        if (missing(paragraph) || missing(sentence)) return fail("RA without a sentence to erase", this.at);
         const erased = { ...sentence, kind: `Erased ${String(sentence.kind)}`, eraser };
-        const updated = { ...paragraph, sentences: [...paragraph.sentences.slice(0, -1), erased] };
-        return this.with({ paragraphs: [...this.paragraphs.slice(0, -1), updated], afterErasure: true });
+        const updated = { ...paragraph, sentences: replaceLast(paragraph.sentences, erased) };
+        return this.with({ paragraphs: replaceLast(this.paragraphs, updated), afterErasure: true });
     }
 
     // A sentence that is not complete or not grammatical, erased by RA.
@@ -131,12 +138,12 @@ export class TextFrame extends Frame<TextFrame> {
     private withSentence(node: Node): TextFrame {
         const paragraph = last(this.paragraphs) ?? { sentences: [] };
         const updated = { ...paragraph, sentences: [...paragraph.sentences, node] };
-        return this.with({ paragraphs: this.paragraphs.length === 0 ? [updated] : [...this.paragraphs.slice(0, -1), updated] });
+        return this.with({ paragraphs: replaceLast(this.paragraphs, updated) });
     }
 
     close(): Node {
         if (this.paragraphs.some(p => p.sentences.length === 0)) return fail("A chain must contain at least one (non erased) verb", this.at);
-        const paragraphs = this.paragraphs.map(p => (p.starter !== undefined ? { starter: p.starter, sentences: p.sentences } : { sentences: p.sentences }));
+        const paragraphs = this.paragraphs.map(p => (defined(p.starter) ? { starter: p.starter, sentences: p.sentences } : { sentences: p.sentences }));
         const text: Node = {};
         if (this.flags.length > 0) text.flags = this.flags;
         text.paragraphs = paragraphs.length > 0 ? paragraphs : null;
@@ -153,23 +160,22 @@ export class SentenceFrame extends Frame<SentenceFrame> {
     readonly restStart?: number;
 
     accept(token: Token): Step {
-        if (this.starter === undefined) {
+        if (missing(this.starter)) {
             if (isWord(token, "A", "O", "NI")) return this.consume({ starter: particleNode(token) });
             return this.continueAs(this.with({ starter: elided("A", "a") }), token);
         }
-        if (this.definition !== undefined) return refuse();
+        if (defined(this.definition)) return refuse();
         const family = this.starter.family;
+        const hasDefined = defined(this.defined);
 
-        if (family === "NI" && this.defined !== undefined) return refuse();
-        if ((family === "A" || family === "O") && this.defined === undefined) {
-            const postfix = this.starter.elided === true ? undefined : postfixFrame(token);
-            if (postfix !== undefined) return this.push(postfix, { awaiting: "post" });
+        if (family === "NI" && hasDefined) return refuse();
+        if ((family === "A" || family === "O") && !hasDefined && this.starter.elided !== true) {
+            const postfix = postfixFrame(token);
+            if (defined(postfix)) return this.push(postfix, { awaiting: "post" });
         }
-        const restStart = this.restStart ?? (token.kind === "word" ? wordStart(token) : token.span[0]);
-        if (family !== "A" && this.defined === undefined) {
-            if (token.kind !== "word" || !["Root", "Compound", "FFVariable", "GI"].includes(token.family)) {
-                return fail(`${family} must be followed by a definable word (root, compound, freeform variable or GI, possibly namespaced)`, token.span);
-            }
+        const restStart = this.restStart ?? tokenStart(token);
+        if (family !== "A" && !hasDefined) {
+            if (!isDefinable(token)) return fail(needsDefinable(family), token.span);
             return this.push(new DefinableFrame({ miStart: false }), { awaiting: "defined", restStart });
         }
         return this.push(new DefinitionFrame(), { awaiting: "definition", restStart });
@@ -178,10 +184,8 @@ export class SentenceFrame extends Frame<SentenceFrame> {
     childDone(node: Node): Reading {
         const starter = this.starter ?? fail("sentence without starter", this.at);
         switch (this.awaiting) {
-            case "post": {
-                const before = Array.isArray(starter.post) ? starter.post : [];
-                return this.with({ starter: { ...starter, post: [...before, node] }, awaiting: undefined });
-            }
+            case "post":
+                return this.with({ starter: withPost(starter, node), awaiting: undefined });
             case "defined":
                 return this.with({ defined: node, awaiting: undefined });
             case "definition":
@@ -193,12 +197,24 @@ export class SentenceFrame extends Frame<SentenceFrame> {
 
     close(): Node {
         const starter = this.starter ?? fail("sentence without starter", this.at);
-        if (starter.family !== "A" && this.defined === undefined) {
-            return fail(`${starter.family} must be followed by a definable word (root, compound, freeform variable or GI, possibly namespaced)`, this.at);
-        }
+        if (starter.family !== "A" && missing(this.defined)) return fail(needsDefinable(starter.family), this.at);
         if (starter.family === "NI") return { kind: "NI Sentence", starter, pred: this.defined };
-        const definition = this.definition !== undefined ? definitionNode(this.definition) : fail("A chain must contain at least one (non erased) verb", this.at);
+        const definition = definitionNode(this.definition ?? fail("A chain must contain at least one (non erased) verb", this.at));
         if (starter.family === "O") return { kind: "O Sentence", starter, defined: this.defined, definition };
         return { kind: "A Sentence", starter, definition };
+    }
+}
+
+// The name of a token's family in messages.
+function tokenName(token: Token): string {
+    switch (token.kind) {
+        case "word":
+            return token.family;
+        case "chain-eraser":
+            return "RI";
+        case "resume":
+            return "PA";
+        default:
+            return token.kind;
     }
 }

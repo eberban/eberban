@@ -6,6 +6,7 @@
 import { Source } from "./source.ts";
 import type { Span } from "./source.ts";
 import { readUnit } from "./words.ts";
+import { defined } from "./util.ts";
 
 export type ForeignResult =
     | { kind: "foreign"; delim?: string; content: string; span: Span }
@@ -18,7 +19,7 @@ const NO_CONTENT = "CO must be followed by [ or by a delimiter word and [";
 export function readForeign(text: string, pos: number, final: boolean): ForeignResult {
     const src = new Source(text, final);
     const open = openingBracket(src, pos);
-    if (open !== undefined) {
+    if (defined(open)) {
         const close = text.indexOf("]", open + 1);
         if (close === -1) return final ? { kind: "error", message: UNCLOSED, span: [open, text.length] } : { kind: "pending" };
         return { kind: "foreign", content: text.slice(open + 1, close), span: [pos, close + 1] };
@@ -35,7 +36,7 @@ export function readForeign(text: string, pos: number, final: boolean): ForeignR
     if (src.char(after) !== "[") {
         const spaced = openingBracket(src, after);
         if (src.needsMoreInput) return { kind: "pending" };
-        if (spaced !== undefined) return { kind: "error", message: "No space is allowed between the delimiter word and [", span: [after, spaced] };
+        if (defined(spaced)) return { kind: "error", message: "No space is allowed between the delimiter word and [", span: [after, spaced] };
         return { kind: "error", message: NO_CONTENT, span: delimiter.span };
     }
 

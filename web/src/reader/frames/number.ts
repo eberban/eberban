@@ -6,7 +6,7 @@
 //
 // A borrowing group is one or more borrowings, closed by BE, which may be elided.
 
-import { Frame, fail, refuse, last } from "./frame.ts";
+import { Frame, fail, refuse, last, replaceLast, defined, missing } from "./frame.ts";
 import type { Step } from "./frame.ts";
 import { elided, isWord, particleNode } from "../tokens.ts";
 import type { Node, Token, WordNode } from "../tokens.ts";
@@ -29,28 +29,30 @@ export class NumberFrame extends Frame<NumberFrame> {
     readonly span: Span = [0, 0];
 
     accept(token: Token): Step {
-        if (this.end !== undefined || token.kind !== "word") return this.refuseAfter(token);
+        if (defined(this.end) || token.kind !== "word") return this.refuseAfter(token);
         const current = last(this.parts);
         const span: Span = this.parts.length === 0 ? token.span : this.span;
 
         if (isWord(token, "TI")) {
             const digit = particleNode(token);
-            if (current !== undefined && current.kind !== "base") {
-                return this.consume({ parts: [...this.parts.slice(0, -1), { ...current, value: [...current.value, digit] }], span });
+            if (defined(current) && current.kind !== "base") {
+                const extended = { ...current, value: [...current.value, digit] };
+                return this.consume({ parts: replaceLast(this.parts, extended), span });
             }
             return this.consume({ parts: [...this.parts, { kind: "int", value: [digit] }], span });
         }
         if (isWord(token, "JU")) {
             if (current?.kind !== "int" || current.value.length !== 1) return fail("JU must be prefixed by at least one TI", token.span);
-            return this.consume({ parts: [...this.parts.slice(0, -1), { kind: "base", sep: particleNode(token), value: current.value }] });
+            const base: Part = { kind: "base", sep: particleNode(token), value: current.value };
+            return this.consume({ parts: replaceLast(this.parts, base) });
         }
         const separated = PART_SEPARATORS[token.family];
-        if (separated !== undefined) {
+        if (defined(separated)) {
             this.checkDigits(token.span);
             return this.consume({ parts: [...this.parts, { kind: separated, sep: particleNode(token), value: [] }], span });
         }
         if (isWord(token, "JI")) {
-            if (current === undefined) return fail("JI cannot be used alone, must be preceded by at least one number part", token.span);
+            if (missing(current)) return fail("JI cannot be used alone, must be preceded by at least one number part", token.span);
             this.checkDigits(token.span);
             return this.consume({ end: particleNode(token) });
         }
@@ -79,22 +81,31 @@ export class NumberFrame extends Frame<NumberFrame> {
             last = order;
         }
 
-        const has = (kind: PartKind) => this.parts.find(p => p.kind === kind);
-        if (has("fract") === undefined && has("repeat") !== undefined) {
+        const part = (kind: PartKind) => this.parts.find(p => p.kind === kind);
+        const has = (kind: PartKind) => defined(part(kind));
+        if (!has("fract") && has("repeat")) {
             fail("Repeating digits can only appear in a fractional part (started with JO)", this.span);
         }
-        const fractDigits = (has("fract")?.value.length ?? 0) > 0;
-        if (has("int") === undefined && !fractDigits && has("repeat") === undefined && has("magn") === undefined) {
+        const fractDigits = (part("fract")?.value.length ?? 0) > 0;
+        if (!has("int") && !fractDigits && !has("repeat") && !has("magn")) {
             fail("Cannot specify a number without digits.\nProvide an integer part, a fractional part (with JO) or a magnitude (with JE)", this.span);
         }
 
         const end = this.end ?? elided("JI", "jie");
         let value: Node = {};
-        for (const part of this.parts) {
-            const content = part.kind === "int" ? part.value : part.kind === "base" ? { value: part.value[0], sep: part.sep } : { sep: part.sep, value: part.value };
-            value = { ...value, [part.kind]: content, end };
-        }
+        for (const part of this.parts) value = { ...value, [part.kind]: partNode(part), end };
         return { kind: "Number", value };
+    }
+}
+
+function partNode(part: Part): unknown {
+    switch (part.kind) {
+        case "int":
+            return part.value;
+        case "base":
+            return { value: part.value[0], sep: part.sep };
+        default:
+            return { sep: part.sep, value: part.value };
     }
 }
 
@@ -103,7 +114,7 @@ export class BorrowingGroupFrame extends Frame<BorrowingGroupFrame> {
     readonly end?: WordNode;
 
     accept(token: Token): Step {
-        if (this.end !== undefined) return refuse();
+        if (defined(this.end)) return refuse();
         if (isWord(token, "Borrowing")) {
             if (token.pre.length > 0) return fail("Metadata (DI) cannot be attached to a borrowing", token.span);
             return this.consume({ group: [...this.group, token.node] });

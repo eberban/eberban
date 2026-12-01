@@ -14,6 +14,7 @@ import {
 } from "./letters.ts";
 import { Source } from "./source.ts";
 import type { Letter, Span } from "./source.ts";
+import { defined, missing } from "./util.ts";
 
 export type Word = NativeWord | Compound | Freeform | Digit;
 
@@ -140,11 +141,11 @@ class WordReader {
         // The start of the text counts as a space.
         if (spaces.space || start === 0) {
             const eraser = this.sentenceEraser(start) ?? this.chainEraser(start);
-            if (eraser !== undefined) return { unit: eraser.value, span: [start, eraser.end], spaceBefore: true };
+            if (defined(eraser)) return { unit: eraser.value, span: [start, eraser.end], spaceBefore: true };
         }
 
         const word = this.attempt(() => this.word(start));
-        if (word === undefined) return this.fail(`"${this.chunk(start)}" is not a valid word`, start, this.chunkEnd(start));
+        if (missing(word)) return this.fail(`"${this.chunk(start)}" is not a valid word`, start, this.chunkEnd(start));
         return { unit: { kind: "word", word: word.value }, span: word.value.span, spaceBefore: spaces.space };
     }
 
@@ -154,15 +155,15 @@ class WordReader {
         if (this.src.atEnd(start)) return { unit: { kind: "end" }, span: [start, start], spaceBefore: spaces.space };
 
         const cei = this.closingCEI(start);
-        if (cei !== undefined) {
+        if (defined(cei)) {
             const word: Word = { family: "Particle", word: "cei", span: [start, cei] };
             return { unit: { kind: "word", word }, span: word.span, spaceBefore: spaces.space };
         }
 
         const onset = this.attempt(() => this.initialPair(start)) ?? this.consonant(start);
-        const onsetValue = onset === undefined ? "" : "value" in onset ? onset.value : onset.letter;
+        const onsetValue = missing(onset) ? "" : "value" in onset ? onset.value : onset.letter;
         const vowels = this.vhowels(onset?.end ?? start);
-        if (vowels === undefined) return this.fail("Expected a syllable, or CEI to close the spelling quote", start, this.chunkEnd(start));
+        if (missing(vowels)) return this.fail("Expected a syllable, or CEI to close the spelling quote", start, this.chunkEnd(start));
         return { unit: { kind: "syllable", text: onsetValue + vowels.value }, span: [start, vowels.end], spaceBefore: spaces.space };
     }
 
@@ -205,11 +206,11 @@ class WordReader {
         let end = pos;
         for (let p = pos; ;) {
             const group = this.syllables(p, "r", "a");
-            if (group === undefined || !this.spaceOrEnd(group.end)) break;
+            if (missing(group) || !this.spaceOrEnd(group.end)) break;
             groups.push(...group.value);
             end = group.end;
             const next = this.peek(() => this.spaces(end));
-            if (next === undefined || !next.space) break;
+            if (missing(next) || !next.space) break;
             p = next.end;
         }
         if (groups.length === 0) return undefined;
@@ -218,7 +219,7 @@ class WordReader {
 
     private chainEraser(pos: number): Read<Unit> | undefined {
         const ri = this.syllables(pos, "r", "i");
-        if (ri === undefined || ri.value.length !== 1 || !this.spaceOrEnd(ri.end)) return undefined;
+        if (missing(ri) || ri.value.length !== 1 || !this.spaceOrEnd(ri.end)) return undefined;
         return { value: { kind: "chain-eraser" }, end: ri.end };
     }
 
@@ -250,7 +251,7 @@ class WordReader {
         const start = this.src.skipHyphen(pos);
         if (this.src.isDigit(start)) return this.digit(pos);
         const first = this.src.letter(start);
-        if (first === undefined) return undefined;
+        if (missing(first)) return undefined;
         switch (first.letter) {
             case "h":
                 return this.fail(H_BETWEEN_VOWELS, first.start, first.end);
@@ -275,20 +276,20 @@ class WordReader {
         let p = end;
         while (this.src.char(p) === " ") p++;
         const next = this.src.char(p);
-        if (next !== undefined && "/+*".includes(next)) this.warn(MATH_SYMBOLS, end, end);
+        if (defined(next) && "/+*".includes(next)) this.warn(MATH_SYMBOLS, end, end);
         return { value: { family: "TI", symbol, span: [start, start + 1] }, end };
     }
 
     private rootWord(pos: number): Read<NativeWord> | undefined {
         const form = this.rootForm(pos);
-        if (form === undefined || !this.postWord(form.end)) return undefined;
+        if (missing(form) || !this.postWord(form.end)) return undefined;
         return { value: { family: "Root", word: form.value, span: [pos, form.end] }, end: form.end };
     }
 
     private particleWord(pos: number): Read<NativeWord> | undefined {
         const start = this.hyphenWarning(pos, HYPHEN_PRE_WORD);
         const form = this.attempt(() => this.particleCV(start)) ?? this.attempt(() => this.particleNAOX(start));
-        if (form === undefined) return undefined;
+        if (missing(form)) return undefined;
         const end = this.hyphenWarning(form.end, HYPHEN_POST_WORD, p => this.postWord(p));
         if (!this.postWord(end)) return undefined;
         return { value: { family: "Particle", word: form.value, span: [pos, end] }, end };
@@ -302,7 +303,7 @@ class WordReader {
     // a space or the end of the text.
     private postWord(pos: number): boolean {
         const l = this.src.letter(pos);
-        if (l !== undefined) return isConsonant(l.letter) && !isSonorant(l.letter);
+        if (defined(l)) return isConsonant(l.letter) && !isSonorant(l.letter);
         return this.src.isDigit(pos) || this.spaceOrEnd(pos);
     }
 
@@ -313,7 +314,7 @@ class WordReader {
         const start = this.hyphenWarning(pos, HYPHEN_PRE_WORD);
 
         const pair = this.pair(start);
-        if (pair !== undefined && this.medialPair(start) !== undefined) {
+        if (defined(pair) && this.medialPair(start) !== undefined) {
             this.fail(
                 `"${pair.x}${pair.y}" is a medial pair, not a valid root start. Roots start with a single consonant or an initial pair; medial pairs only appear between vowels.`,
                 start, pair.end,
@@ -323,16 +324,16 @@ class WordReader {
         const form = this.attempt(() => this.rootCVX(start))
             ?? this.attempt(() => this.rootCVS(start))
             ?? this.attempt(() => this.rootCCVX(start));
-        if (form === undefined) return undefined;
+        if (missing(form)) return undefined;
         return { value: form.value, end: this.hyphenWarning(form.end, HYPHEN_POST_WORD, p => this.postWord(p)) };
     }
 
     // Consonant, vowels, at least one more syllable, optional final sonorant.
     private rootCVX(pos: number): Read<string> | undefined {
         const onset = this.consonant(pos);
-        if (onset === undefined) return undefined;
+        if (missing(onset)) return undefined;
         const vowels = this.vhowels(this.hyphenWarning(onset.end, HYPHEN_AFTER_INITIAL));
-        if (vowels === undefined) return undefined;
+        if (missing(vowels)) return undefined;
         const body = this.rootBody(vowels.end);
         if (body.value === "") return undefined;
         const final = this.finalSonorant(body.end);
@@ -342,9 +343,9 @@ class WordReader {
     // Consonant, vowels, final sonorant.
     private rootCVS(pos: number): Read<string> | undefined {
         const onset = this.consonant(pos);
-        if (onset === undefined) return undefined;
+        if (missing(onset)) return undefined;
         const vowels = this.vhowels(this.hyphenWarning(onset.end, HYPHEN_AFTER_INITIAL));
-        if (vowels === undefined) return undefined;
+        if (missing(vowels)) return undefined;
         const final = this.finalSonorant(vowels.end);
         if (final.value === "") return undefined;
         return { value: onset.letter + vowels.value + final.value, end: final.end };
@@ -354,9 +355,9 @@ class WordReader {
     private rootCCVX(pos: number): Read<string> | undefined {
         this.hyphenInInitialPairWarning(pos);
         const onset = this.initialPair(pos);
-        if (onset === undefined) return undefined;
+        if (missing(onset)) return undefined;
         const vowels = this.vhowels(this.hyphenWarning(onset.end, HYPHEN_AFTER_INITIAL));
-        if (vowels === undefined) return undefined;
+        if (missing(vowels)) return undefined;
         const body = this.rootBody(vowels.end);
         const final = this.finalSonorant(body.end);
         return { value: onset.value + vowels.value + body.value + final.value, end: final.end };
@@ -368,7 +369,7 @@ class WordReader {
         let end = pos;
         for (;;) {
             const syllable = this.attempt(() => this.rootMedialThenVhowels(end)) ?? this.attempt(() => this.sonorantThenVhowels(end));
-            if (syllable === undefined) break;
+            if (missing(syllable)) break;
             value += syllable.value;
             end = syllable.end;
         }
@@ -379,21 +380,21 @@ class WordReader {
     private rootMedialThenVhowels(pos: number): Read<string> | undefined {
         let start = pos;
         const hyphen = this.src.hyphen(pos);
-        if (hyphen !== undefined && this.peek(() => this.rootMedialOrTriplet(hyphen)) !== undefined) {
+        if (defined(hyphen) && this.peek(() => this.rootMedialOrTriplet(hyphen)) !== undefined) {
             this.warn("Hyphen is not allowed before a medial pair XY or triplet XYZ.\nIf needed, try X-Y or X-YZ", pos, hyphen);
             start = hyphen;
         }
         const cluster = this.rootMedialOrTriplet(start);
-        if (cluster === undefined) return undefined;
+        if (missing(cluster)) return undefined;
         const vowels = this.vhowels(this.hyphenWarning(cluster.end, HYPHEN_AFTER_MEDIAL));
-        if (vowels === undefined) return undefined;
+        if (missing(vowels)) return undefined;
         return { value: cluster.value + vowels.value, end: vowels.end };
     }
 
     private rootMedialOrTriplet(pos: number): Read<string> | undefined {
         if (!this.src.letterIn(pos, "nrl")) {
             const triplet = this.attempt(() => this.triplet(pos, "root"));
-            if (triplet !== undefined) return triplet;
+            if (defined(triplet)) return triplet;
         }
         return this.medialPair(pos);
     }
@@ -402,7 +403,7 @@ class WordReader {
     // word.
     private invalidMedialPair(pos: number): void {
         const pair = this.pair(pos);
-        if (pair === undefined || isSonorant(pair.x) || hasInitialShape(pair.x, pair.y)) return;
+        if (missing(pair) || isSonorant(pair.x) || hasInitialShape(pair.x, pair.y)) return;
         this.fail(
             `"${pair.x}${pair.y}" is not a valid pair inside a root: it is neither a medial pair nor an initial pair starting the next word`,
             pos, pair.end,
@@ -412,20 +413,20 @@ class WordReader {
     private finalSonorant(pos: number): Read<string> {
         const start = this.hyphenWarning(pos, HYPHEN_BEFORE_FINAL_SONORANT, p => this.src.letterIn(p, "nrl"));
         const sonorant = this.sonorant(start);
-        if (sonorant === undefined) return { value: "", end: pos };
+        if (missing(sonorant)) return { value: "", end: pos };
         return { value: sonorant.letter, end: sonorant.end };
     }
 
     // A sonorant not followed by another sonorant, then vowels.
     private sonorantThenVhowels(pos: number): Read<string> | undefined {
         const sonorant = this.sonorant(this.src.skipHyphen(pos));
-        if (sonorant === undefined || this.src.letterIn(sonorant.end, "nrl")) return undefined;
+        if (missing(sonorant) || this.src.letterIn(sonorant.end, "nrl")) return undefined;
         const start = this.hyphenWarning(
             sonorant.end, "Hyphen is not allowed after a medial sonorant.\nIf needed, hyphen before the sonorant",
             p => this.vowel(p) !== undefined,
         );
         const vowels = this.vhowels(start);
-        if (vowels === undefined) return undefined;
+        if (missing(vowels)) return undefined;
         return { value: sonorant.letter + vowels.value, end: vowels.end };
     }
 
@@ -434,9 +435,9 @@ class WordReader {
     // Consonant then vowels.
     private particleCV(pos: number): Read<string> | undefined {
         const onset = this.consonant(pos);
-        if (onset === undefined || isSonorant(onset.letter)) return undefined;
+        if (missing(onset) || isSonorant(onset.letter)) return undefined;
         const vowels = this.vhowels(this.hyphenWarning(onset.end, HYPHEN_AFTER_INITIAL));
-        if (vowels === undefined || this.medialPair(vowels.end) !== undefined) return undefined;
+        if (missing(vowels) || this.medialPair(vowels.end) !== undefined) return undefined;
         return { value: onset.letter + vowels.value, end: vowels.end };
     }
 
@@ -452,19 +453,19 @@ class WordReader {
             return undefined;
         }
         const vowels = this.vhowels(start);
-        if (vowels === undefined) return undefined;
+        if (missing(vowels)) return undefined;
         value += vowels.value;
         let end = vowels.end;
         for (;;) {
             const syllable = this.attempt(() => this.sonorantThenVhowels(end));
-            if (syllable === undefined) break;
+            if (missing(syllable)) break;
             value += syllable.value;
             end = syllable.end;
         }
 
         const s1 = this.sonorant(end);
         const s2 = s1 && this.sonorant(this.src.skipHyphen(s1.end));
-        if (s1 !== undefined && s2 !== undefined) {
+        if (defined(s1) && defined(s2)) {
             this.fail(
                 `"${s1.letter}${s2.letter}": two sonorants cannot follow each other in a particle (words starting with n, a or o are always particles, never roots)`,
                 s1.start, s2.end,
@@ -495,7 +496,7 @@ class WordReader {
         const hyphen = this.src.hyphen(end);
         const size = this.src.letter(hyphen ?? end);
         if (size?.letter === "n" || size?.letter === "r") {
-            if (hyphen !== undefined) this.warn("Hyphen is not allowed inside the EN/ER prefix of a compound", end, hyphen);
+            if (defined(hyphen)) this.warn("Hyphen is not allowed inside the EN/ER prefix of a compound", end, hyphen);
             if (this.src.letterIn(size.end, "i")) this.warn(`Use '${size.letter}e' instead of ${size.letter}i`, size.start, size.end);
             prefix += size.letter;
             end = size.end;
@@ -518,7 +519,7 @@ class WordReader {
         let end = contentStart;
         for (;;) {
             const close = this.attempt(() => this.compoundNEnd(end));
-            if (close !== undefined) {
+            if (defined(close)) {
                 end = close;
                 break;
             }
@@ -528,7 +529,7 @@ class WordReader {
         }
 
         const [first] = content;
-        if (first === undefined) return this.fail("Empty compounds are not allowed", pos, end);
+        if (missing(first)) return this.fail("Empty compounds are not allowed", pos, end);
         const vowel = prefix.slice(0, 1);
         if (content.length === 1) {
             this.warn(`Don't use compounds of size 1, directly use the word "${stringifyWord(first)}" instead`, pos, end);
@@ -567,7 +568,7 @@ class WordReader {
         const word = this.attempt(() => this.compoundInner(spaces.end))
             ?? this.attempt(() => this.freeform(spaces.end, "u"))
             ?? this.nativeWord(spaces.end);
-        if (word === undefined) {
+        if (missing(word)) {
             return this.fail(`"${this.chunk(spaces.end)}" is not a valid word inside a compound`, spaces.end, this.chunkEnd(spaces.end));
         }
         return word;
@@ -596,7 +597,7 @@ class WordReader {
         }
 
         const content = this.freeformContent(contentStart);
-        if (content === undefined) return undefined;
+        if (missing(content)) return undefined;
         const end = this.hyphenWarning(content.end, HYPHEN_POST_WORD, p => this.postWord(p));
         if (!this.spaceOrEnd(end)) return undefined;
         return { value: { family: kind.family, prefix, content: content.value, span: [pos, end] }, end };
@@ -606,7 +607,7 @@ class WordReader {
         let value = "";
         let start = pos;
         const lead = this.attempt(() => this.freeformConsonants(pos));
-        if (lead !== undefined) {
+        if (defined(lead)) {
             value = lead.value;
             start = this.hyphenWarning(lead.end, HYPHEN_AFTER_MEDIAL);
         } else {
@@ -618,7 +619,7 @@ class WordReader {
         }
 
         const vowels = this.vhowels(start);
-        if (vowels === undefined) return undefined;
+        if (missing(vowels)) return undefined;
         value += vowels.value;
         let end = vowels.end;
         for (;;) {
@@ -627,7 +628,7 @@ class WordReader {
                 const vowels = consonants && this.vhowels(consonants.end);
                 return consonants && vowels && { value: consonants.value + vowels.value, end: vowels.end };
             });
-            if (syllable === undefined) break;
+            if (missing(syllable)) break;
             value += syllable.value;
             end = syllable.end;
         }
@@ -637,7 +638,7 @@ class WordReader {
             p => this.consonant(p) !== undefined,
         );
         const final = this.consonant(finalStart);
-        if (final === undefined) return { value, end };
+        if (missing(final)) return { value, end };
         if (this.consonant(this.src.skipHyphen(final.end)) !== undefined) {
             this.fail("Borrowing/freeform can end with at most 1 consonant", final.start, this.src.skipHyphen(final.end));
         }
@@ -648,14 +649,14 @@ class WordReader {
     // followed by any consonant, an initial pair or a single consonant.
     private freeformConsonants(pos: number): Read<string> | undefined {
         const triplet = this.attempt(() => this.triplet(pos, "freeform"));
-        if (triplet !== undefined) return triplet;
+        if (defined(triplet)) return triplet;
         const medial = this.medialPair(pos);
-        if (medial !== undefined) return medial;
+        if (defined(medial)) return medial;
 
         const first = this.src.letter(pos);
-        if (first !== undefined && "nrlm".includes(first.letter)) {
+        if (defined(first) && "nrlm".includes(first.letter)) {
             const second = this.consonant(this.src.skipHyphen(first.end));
-            if (second !== undefined) return { value: first.letter + second.letter, end: second.end };
+            if (defined(second)) return { value: first.letter + second.letter, end: second.end };
         }
 
         const start = this.src.skipHyphen(pos);
@@ -667,7 +668,7 @@ class WordReader {
             const consonant = this.consonant(start);
             onset = consonant && { value: consonant.letter, end: consonant.end };
         }
-        if (onset === undefined) return undefined;
+        if (missing(onset)) return undefined;
         const end = this.hyphenWarning(
             onset.end,
             "Hyphen is not allowed after an initial pair or consonant.\nIf needed and possible, hyphen before the pair or consonant; or after the following vowel",
@@ -683,7 +684,7 @@ class WordReader {
         const h = this.src.letter(pos);
         if (h?.letter === "h") this.fail(H_BETWEEN_VOWELS, h.start, h.end);
         const first = this.vowels(pos);
-        if (first === undefined) return undefined;
+        if (missing(first)) return undefined;
         let value = first.value;
         let end = first.end;
         for (;;) {
@@ -691,7 +692,7 @@ class WordReader {
             if (h?.letter !== "h") break;
             if (this.vowel(this.src.skipHyphen(h.end)) === undefined) this.fail(H_BETWEEN_VOWELS, h.start, h.end);
             const more = this.vowels(this.hyphenWarning(h.end, "Hyphen should appear before h (where the syllable starts)"));
-            if (more === undefined) break;
+            if (missing(more)) break;
             value += "h" + more.value;
             end = more.end;
         }
@@ -700,12 +701,12 @@ class WordReader {
 
     private vowels(pos: number): Read<string> | undefined {
         const first = this.vowel(pos);
-        if (first === undefined) return undefined;
+        if (missing(first)) return undefined;
         let value = first.letter;
         let end = first.end;
         for (;;) {
             const next = this.vowel(this.src.skipHyphen(end));
-            if (next === undefined) break;
+            if (missing(next)) break;
             if (value.endsWith(next.letter)) this.fail("Hyphen cannot be used between 2 instances of the same vowel", pos, next.end);
             value += next.letter;
             end = next.end;
@@ -724,9 +725,9 @@ class WordReader {
 
     private medialPair(pos: number): Read<string> | undefined {
         const pair = this.pair(pos);
-        if (pair === undefined || hasInitialShape(pair.x, pair.y)) return undefined;
+        if (missing(pair) || hasInitialShape(pair.x, pair.y)) return undefined;
         const invalid = invalidPair(pair.x, pair.y);
-        if (invalid !== undefined) this.fail(invalid, pos, pair.end);
+        if (defined(invalid)) this.fail(invalid, pos, pair.end);
         if (!hasMedialShape(pair.x, pair.y)) return undefined;
         return { value: pair.x + pair.y, end: pair.end };
     }
@@ -734,9 +735,9 @@ class WordReader {
     // An initial pair, not followed by a third consonant.
     private initialPair(pos: number): Read<string> | undefined {
         const pair = this.pair(pos);
-        if (pair === undefined || !hasInitialShape(pair.x, pair.y)) return undefined;
+        if (missing(pair) || !hasInitialShape(pair.x, pair.y)) return undefined;
         const invalid = invalidPair(pair.x, pair.y);
-        if (invalid !== undefined) this.fail(invalid, pos, pair.end);
+        if (defined(invalid)) this.fail(invalid, pos, pair.end);
         if (this.consonant(pair.end) !== undefined) return undefined;
         return { value: pair.x + pair.y, end: pair.end };
     }
@@ -744,7 +745,7 @@ class WordReader {
     private hyphenInInitialPairWarning(pos: number): void {
         const x = this.consonant(pos);
         const hyphen = x && this.src.hyphen(x.end);
-        if (hyphen !== undefined && this.consonant(hyphen) !== undefined) this.warn("Hyphen is not allowed inside an initial pair", pos, hyphen);
+        if (defined(hyphen) && this.consonant(hyphen) !== undefined) this.warn("Hyphen is not allowed inside an initial pair", pos, hyphen);
     }
 
     // Three consonants XYZ. Valid shapes: XY medial and YZ initial; XY medial or initial, Y not
@@ -753,19 +754,19 @@ class WordReader {
     private triplet(pos: number, kind: "root" | "freeform"): Read<string> | undefined {
         const x = this.consonant(pos);
         const xEnd = x && this.src.skipHyphen(x.end);
-        const y = xEnd !== undefined ? this.consonant(xEnd) : undefined;
-        if (x === undefined || y === undefined) return undefined;
+        const y = defined(xEnd) ? this.consonant(xEnd) : undefined;
+        if (missing(x) || missing(y)) return undefined;
         const yzHyphen = this.src.hyphen(y.end);
         const z = this.consonant(yzHyphen ?? y.end);
-        if (z === undefined) return undefined;
+        if (missing(z)) return undefined;
 
         const fourth = this.consonant(z.end);
-        if (x.end === y.start && y.end === z.start && fourth !== undefined) {
+        if (x.end === y.start && y.end === z.start && defined(fourth)) {
             this.fail("Up to 3 consonants (triplet) can appear in a row", pos, fourth.end);
         }
 
         const consume = (): Read<string> => {
-            if (yzHyphen !== undefined) this.warn("In triplet, XY-Z is not allowed. If needed change to X-YZ", y.end, yzHyphen);
+            if (defined(yzHyphen)) this.warn("In triplet, XY-Z is not allowed. If needed change to X-YZ", y.end, yzHyphen);
             return { value: x.letter + y.letter + z.letter, end: z.end };
         };
 
@@ -805,17 +806,17 @@ class WordReader {
 
     private vowel(pos: number): Letter | undefined {
         const l = this.src.letter(pos);
-        return l !== undefined && isVowel(l.letter) ? l : undefined;
+        return defined(l) && isVowel(l.letter) ? l : undefined;
     }
 
     private consonant(pos: number): Letter | undefined {
         const l = this.src.letter(pos);
-        return l !== undefined && isConsonant(l.letter) ? l : undefined;
+        return defined(l) && isConsonant(l.letter) ? l : undefined;
     }
 
     private sonorant(pos: number): Letter | undefined {
         const l = this.src.letter(pos);
-        return l !== undefined && isSonorant(l.letter) ? l : undefined;
+        return defined(l) && isSonorant(l.letter) ? l : undefined;
     }
 
     // Text from pos up to the next space, for error messages.
@@ -842,7 +843,7 @@ class WordReader {
     // A hyphen at pos is not allowed: warn and skip it, when `after` holds right after it.
     private hyphenWarning(pos: number, message: string, after?: (pos: number) => boolean): number {
         const end = this.src.hyphen(pos);
-        if (end === undefined || (after !== undefined && !after(end))) return pos;
+        if (missing(end) || (defined(after) && !after(end))) return pos;
         this.warn(message, pos, end);
         return end;
     }
@@ -851,7 +852,7 @@ class WordReader {
     private attempt<T>(read: () => T | undefined): T | undefined {
         const mark = this.warnings.length;
         const result = read();
-        if (result === undefined) this.warnings.length = mark;
+        if (missing(result)) this.warnings.length = mark;
         return result;
     }
 
@@ -891,9 +892,9 @@ export function stringifyWord(word: Word, attached = false): string {
 // A first component with an i prefix stays attached when the outer prefix ends with e.
 export function stringifyCompound(prefix: string, content: Word[], postfix?: string): string {
     const [first, ...rest] = content;
-    if (first === undefined) return prefix;
+    if (missing(first)) return prefix;
     const head = first.family === "Compound" && first.prefix.startsWith("i") && prefix.endsWith("e")
         ? prefix + stringifyWord(first, true)
         : `${prefix} ${stringifyWord(first)}`;
-    return [head, ...rest.map(w => stringifyWord(w)), ...(postfix !== undefined ? [postfix] : [])].join(" ");
+    return [head, ...rest.map(w => stringifyWord(w)), ...(defined(postfix) ? [postfix] : [])].join(" ");
 }

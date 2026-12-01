@@ -13,13 +13,15 @@
 //
 // Steps are kept in reading order and nested into the tree when the chain closes.
 
-import { Frame, fail, oneOrMany, refuse, last } from "./frame.ts";
+import { Frame, fail, oneOrMany, refuse, last, replaceLast, defined, missing } from "./frame.ts";
 import type { Reading, Step } from "./frame.ts";
 import { DefinitionFrame, definitionNode, startsDefinition } from "./definition.ts";
 import { postfixFrame } from "./free.ts";
 import { VerbFrame } from "./verb.ts";
-import { elided, isWord, particleNode, particleToken, startsVerb } from "../tokens.ts";
+import { elided, isWord, particleNode, particleToken, startsVerb, withPost } from "../tokens.ts";
 import type { Metadata, Node, Token, WordNode, WordToken } from "../tokens.ts";
+
+const PA_NEEDS_VERB = "PA must be followed by a verb, for which it'll resume bindings to the latest instance up the chains";
 
 type Phase =
     | "step" // expecting a step: at the start, or after BI
@@ -83,14 +85,14 @@ export class ChainFrame extends Frame<ChainFrame> {
     }
 
     accept(token: Token): Step {
-        if (this.resume !== undefined) {
+        if (defined(this.resume)) {
             const placed = this.placed(this.resume);
-            if (placed === undefined) return refuse([this.resume], this.with({ resume: undefined }));
+            if (missing(placed)) return refuse([this.resume], this.with({ resume: undefined }));
             return this.continueAs(placed, token);
         }
         if (token.kind === "resume") {
             const placed = this.placed(token);
-            return placed !== undefined ? { kind: "consume", frame: placed } : refuse();
+            return defined(placed) ? { kind: "consume", frame: placed } : refuse();
         }
 
         switch (this.phase) {
@@ -105,9 +107,7 @@ export class ChainFrame extends Frame<ChainFrame> {
             case "bindStart":
                 return this.acceptBindStart(token);
             case "resumeStart":
-                if (!isWord(token, "SI") && !startsVerb(token)) {
-                    return fail("PA must be followed by a verb, for which it'll resume bindings to the latest instance up the chains", token.span);
-                }
+                if (!this.startsStep(token)) return fail(PA_NEEDS_VERB, token.span);
                 return this.push(new VerbFrame({ post: true }), { phase: "resumeVerb" });
             default:
                 throw new Error(`chain offered a token while reading a child (${this.phase})`);
@@ -118,17 +118,18 @@ export class ChainFrame extends Frame<ChainFrame> {
     private acceptStep(token: Token): Step {
         if (isWord(token, "BI") && !this.single) return this.consume({ negations: [...this.negations, particleNode(token)] });
         const postfix = this.negations.length > 0 ? postfixFrame(token) : undefined;
-        if (postfix !== undefined) return this.push(postfix, { postOf: { phase: "step", target: "negation" }, phase: "post" });
-        if (this.startsStep(token)) return this.push(new VerbFrame({ post: true }), { phase: "verb" });
+        if (defined(postfix)) return this.pushPostfix(postfix, "step", "negation");
+        if (this.startsStep(token)) return this.pushVerb();
         return refuse();
     }
 
     private acceptAfterStep(token: Token): Step {
         if (isWord(token, "VI")) return this.consume({ entries: this.withGroup(token), phase: "bindStart" });
         if (isWord(token, "BI")) return this.consume({ negations: [particleNode(token)], phase: "negated", negatedAfter: "afterStep" });
-        if (isWord(token, "PA") && !this.single) return this.consume({ resumeStart: particleNode(token), phase: "resumeStart" });
-        if (token.kind === "chain-eraser" && !this.single) return { kind: "consume", frame: this.erasedChain(token.pre) };
-        if (this.startsStep(token) && !this.single) return this.push(new VerbFrame({ post: true }), { phase: "verb" });
+        if (this.single) return refuse();
+        if (isWord(token, "PA")) return this.consume({ resumeStart: particleNode(token), phase: "resumeStart" });
+        if (token.kind === "chain-eraser") return { kind: "consume", frame: this.erasedChain(token.pre) };
+        if (this.startsStep(token)) return this.pushVerb();
         return refuse();
     }
 
@@ -139,12 +140,15 @@ export class ChainFrame extends Frame<ChainFrame> {
         const [negation, ...more] = this.negations;
         if (isWord(token, "BI")) return this.consume({ negations: [...this.negations, particleNode(token)] });
         const postfix = postfixFrame(token);
-        if (postfix !== undefined) return this.push(postfix, { postOf: { phase: "negated", target: "negation" }, phase: "post" });
-        if (negation !== undefined && more.length === 0) {
+        if (defined(postfix)) return this.pushPostfix(postfix, "negated", "negation");
+        // Only a single BI negates a bind.
+        if (defined(negation) && more.length === 0) {
             if (isWord(token, "VI")) return this.consume({ entries: this.withGroup(token, negation), negations: [], phase: "bindStart" });
-            if (isWord(token, "FI") && after === "afterBind") return this.consume({ entries: this.withBind(token, negation), negations: [], phase: "bindStart" });
+            if (isWord(token, "FI") && after === "afterBind") {
+                return this.consume({ entries: this.withBind(token, negation), negations: [], phase: "bindStart" });
+            }
         }
-        if (this.startsStep(token) && !this.single) return this.push(new VerbFrame({ post: true }), { phase: "verb" });
+        if (this.startsStep(token) && !this.single) return this.pushVerb();
         // Given back already read, with their metadata and postfixes.
         return refuse(this.negations.map(particleToken), this.with({ negations: [], phase: after }));
     }
@@ -158,14 +162,27 @@ export class ChainFrame extends Frame<ChainFrame> {
 
     private acceptBindStart(token: Token): Step {
         const postfix = postfixFrame(token);
-        if (postfix !== undefined) return this.push(postfix, { postOf: { phase: "bindStart", target: "bind" }, phase: "post" });
+        if (defined(postfix)) return this.pushPostfix(postfix, "bindStart", "bind");
         if (startsDefinition(token)) return this.push(new DefinitionFrame(), { phase: "bindInner" });
-        const start = this.lastBind()?.start.family === "FI" ? "FI" : "VI";
-        return fail(`${start} must be followed by a chain`, token.span);
+        return fail(this.bindNeedsChain(), token.span);
     }
 
     private startsStep(token: Token): boolean {
         return isWord(token, "SI") || startsVerb(token);
+    }
+
+    private pushVerb(): Step {
+        return this.push(new VerbFrame({ post: true }), { phase: "verb" });
+    }
+
+    // A postfix on the BI or the bind particle just read, returning to `phase` after it.
+    private pushPostfix(postfix: Reading, phase: Phase, target: "negation" | "bind"): Step {
+        return this.push(postfix, { postOf: { phase, target }, phase: "post" });
+    }
+
+    private bindNeedsChain(): string {
+        const start = this.lastBind()?.start.family === "FI" ? "FI" : "VI";
+        return `${start} must be followed by a chain`;
     }
 
     childDone(node: Node): Reading {
@@ -173,7 +190,8 @@ export class ChainFrame extends Frame<ChainFrame> {
             case "verb": {
                 const entry: Entry = { negations: this.negations, select: node.select, verb: node.verb, groups: [] };
                 if (this.erased.length > 0) entry.erased = this.erased;
-                return this.with({ entries: [...this.entries, entry], open: [...this.open, this.entries.length], negations: [], erased: [], phase: "afterStep" });
+                const open = [...this.open, this.entries.length];
+                return this.with({ entries: [...this.entries, entry], open, negations: [], erased: [], phase: "afterStep" });
             }
             case "resumeVerb": {
                 const start = this.resumeStart ?? fail("PA without its particle", this.at);
@@ -186,7 +204,7 @@ export class ChainFrame extends Frame<ChainFrame> {
                 const { phase, target } = this.postOf ?? fail("postfix without its particle", this.at);
                 if (target === "negation") {
                     const negation = last(this.negations) ?? fail("postfix without its BI", this.at);
-                    return this.with({ negations: [...this.negations.slice(0, -1), withPost(negation, node)], phase });
+                    return this.with({ negations: replaceLast(this.negations, withPost(negation, node)), phase });
                 }
                 return this.with({ entries: this.withBindStartPost(node), phase });
             }
@@ -199,10 +217,12 @@ export class ChainFrame extends Frame<ChainFrame> {
     private placed(resume: Resume): ChainFrame | undefined {
         for (let i = this.open.length - 1; i >= 0; i--) {
             const index = this.open[i];
-            const step = index !== undefined ? this.entries[index] : undefined;
-            if (step === undefined || !sameStructure(step.verb, resume.verb)) continue;
+            const step = defined(index) ? this.entries[index] : undefined;
+            if (missing(step) || !sameStructure(step.verb, resume.verb)) continue;
             const entry: Entry = { negations: [], resumes: index, start: resume.start, select: resume.select, verb: resume.verb, groups: [] };
-            return this.with({ entries: [...this.entries, entry], open: this.open.slice(0, i + 1), resume: undefined, negations: [], phase: "afterStep" });
+            // The steps after the resumed one are closed: a later resume cannot reach them.
+            const open = this.open.slice(0, i + 1);
+            return this.with({ entries: [...this.entries, entry], open, resume: undefined, negations: [], phase: "afterStep" });
         }
         return undefined;
     }
@@ -224,12 +244,15 @@ export class ChainFrame extends Frame<ChainFrame> {
     }
 
     close(): Node {
-        if (this.resume !== undefined) return (this.placed(this.resume) ?? fail("PA resumes no step of this chain", this.at)).close();
-        if (this.phase === "bindStart") return fail(`${this.lastBind()?.start.family === "FI" ? "FI" : "VI"} must be followed by a chain`, this.at);
-        if (this.phase === "resumeStart") return fail("PA must be followed by a verb, for which it'll resume bindings to the latest instance up the chains", this.at);
+        if (defined(this.resume)) {
+            const placed = this.placed(this.resume) ?? fail("PA resumes no step of this chain", this.at);
+            return placed.close();
+        }
+        if (this.phase === "bindStart") return fail(this.bindNeedsChain(), this.at);
+        if (this.phase === "resumeStart") return fail(PA_NEEDS_VERB, this.at);
         if (this.entries.length === 0 || this.negations.length > 0) return fail("A chain must contain at least one (non erased) verb", this.at);
         const first = this.entries[0];
-        if (this.single && first !== undefined) return stepNode(first);
+        if (this.single && defined(first)) return stepNode(first);
         return this.build(0, this.entries.length);
     }
 
@@ -240,22 +263,21 @@ export class ChainFrame extends Frame<ChainFrame> {
         const node = stepNode(entry);
 
         const nextEnd = this.resumeOutside(index, index + 1, end);
-        const next = this.entries[index + 1];
-        if (index + 1 < nextEnd && next?.resumes === undefined) node.next = this.build(index + 1, nextEnd);
+        if (index + 1 < nextEnd && !this.isResume(index + 1)) node.next = this.build(index + 1, nextEnd);
 
         const resumes: Node[] = [];
         for (let r = nextEnd; r < end && this.entries[r]?.resumes === index;) {
             const resumeEnd = this.resumeOutside(index, r + 1, end);
             const entry = this.entries[r] ?? fail("missing resume", this.at);
             const resume: Node = { start: entry.start, chain: stepNode(entry) };
-            if (r + 1 < resumeEnd && this.entries[r + 1]?.resumes === undefined) resume.next = this.build(r + 1, resumeEnd);
+            if (r + 1 < resumeEnd && !this.isResume(r + 1)) resume.next = this.build(r + 1, resumeEnd);
             resumes.push(resume);
             r = resumeEnd;
         }
         if (resumes.length > 0) node.resume = oneOrMany(resumes);
 
         if (form === "bare") return node;
-        const chain = entry.erased !== undefined ? { erased: entry.erased, ...node } : node;
+        const chain = defined(entry.erased) ? { erased: entry.erased, ...node } : node;
         if (entry.negations.length === 0) return chain;
         return { ...chain, wide_negation: oneOrMany(entry.negations) };
     }
@@ -264,16 +286,20 @@ export class ChainFrame extends Frame<ChainFrame> {
     private resumeOutside(index: number, from: number, end: number): number {
         for (let r = from; r < end; r++) {
             const resumes = this.entries[r]?.resumes;
-            if (resumes !== undefined && resumes <= index) return r;
+            if (defined(resumes) && resumes <= index) return r;
         }
         return end;
+    }
+
+    private isResume(index: number): boolean {
+        return defined(this.entries[index]?.resumes);
     }
 
     // # Bind groups, always on the last entry
 
     private withLast(change: (entry: Entry) => Entry): Entry[] {
         const entry = last(this.entries) ?? fail("bind without a verb", this.at);
-        return [...this.entries.slice(0, -1), change(entry)];
+        return replaceLast(this.entries, change(entry));
     }
 
     private withGroup(token: WordToken, negation?: WordNode): Entry[] {
@@ -283,7 +309,7 @@ export class ChainFrame extends Frame<ChainFrame> {
     private withGroupChange(change: (group: Group) => Group): Entry[] {
         return this.withLast(e => {
             const group = last(e.groups) ?? fail("bind outside a group", this.at);
-            return { ...e, groups: [...e.groups.slice(0, -1), change(group)] };
+            return { ...e, groups: replaceLast(e.groups, change(group)) };
         });
     }
 
@@ -298,7 +324,7 @@ export class ChainFrame extends Frame<ChainFrame> {
     private withLastBind(change: (bind: Bind) => Bind): Entry[] {
         return this.withGroupChange(g => {
             const bind = last(g.binds) ?? fail("empty bind group", this.at);
-            return { ...g, binds: [...g.binds.slice(0, -1), change(bind)] };
+            return { ...g, binds: replaceLast(g.binds, change(bind)) };
         });
     }
 
@@ -317,24 +343,21 @@ export class ChainFrame extends Frame<ChainFrame> {
 }
 
 function bind(token: WordToken, negation?: WordNode): Bind {
-    return negation !== undefined ? { negation, start: particleNode(token) } : { start: particleNode(token) };
+    return defined(negation) ? { negation, start: particleNode(token) } : { start: particleNode(token) };
 }
 
 function stepNode(entry: Entry): Node {
     const node: Node = {};
-    if (entry.select !== undefined) node.select = entry.select;
+    if (defined(entry.select)) node.select = entry.select;
     node.verb = entry.verb;
-    const groups = entry.groups.map(g => ({
-        binds: g.binds.map(b => (b.negation !== undefined ? { wide_negation: b.negation, start: b.start, inner: b.inner } : { start: b.start, inner: b.inner })),
-        end: g.end ?? elided("VEI", "vei"),
-    }));
+    const groups = entry.groups.map(g => ({ binds: g.binds.map(bindNode), end: g.end ?? elided("VEI", "vei") }));
     if (groups.length > 0) node.explicit_binds = oneOrMany(groups);
     return node;
 }
 
-function withPost(node: WordNode, post: Node): WordNode {
-    const before = Array.isArray(node.post) ? node.post : [];
-    return { ...node, post: [...before, post] };
+function bindNode(bind: Bind): Node {
+    const node = { start: bind.start, inner: bind.inner };
+    return defined(bind.negation) ? { wide_negation: bind.negation, ...node } : node;
 }
 
 // Equality ignoring source spans.

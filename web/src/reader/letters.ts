@@ -3,6 +3,8 @@
 // Pairs are checked on two letters regardless of any hyphen between them: the word reader skips
 // hyphens and decides separately whether one is allowed there.
 
+import { defined } from "./util.ts";
+
 export const VOWELS = "ieaou";
 export const SONORANTS = "nrl";
 export const CONSONANTS = "mpbfvtdszcjkgnrl";
@@ -17,7 +19,7 @@ const SIBILANTS = "csjz";
 const LIQUIDS = "lr";
 const OTHERS = "pbtdvfkgm";
 
-const is = (set: string) => (x: string | undefined): boolean => x !== undefined && x.length === 1 && set.includes(x);
+const is = (set: string) => (x: string | undefined): boolean => defined(x) && x.length === 1 && set.includes(x);
 
 export const isLetter = is(LETTERS);
 export const isVowel = is(VOWELS);

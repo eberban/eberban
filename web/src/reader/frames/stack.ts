@@ -1,6 +1,6 @@
 // Running a stack of frames: offering a token, and closing every frame as if the text ended.
 
-import { last } from "./frame.ts";
+import { last, missing } from "./frame.ts";
 import type { Reading } from "./frame.ts";
 import type { Node, Token } from "../tokens.ts";
 import { ReadError } from "../words.ts";
@@ -43,10 +43,10 @@ function feedFrom(start: Reading[], token: Token, track: (stack: Reading[]) => v
     for (let steps = 0; ; steps++) {
         if (steps > MAX_STEPS_PER_TOKEN) throw new Error(`no frame decided on ${JSON.stringify(token)}`);
         const current = queue.shift();
-        if (current === undefined) return { kind: "stack", stack, warnings };
+        if (missing(current)) return { kind: "stack", stack, warnings };
         track(stack);
         const top = last(stack);
-        if (top === undefined) throw new Error("offered a token to an empty stack");
+        if (missing(top)) throw new Error("offered a token to an empty stack");
 
         const step = top.accept(current);
         const below = stack.slice(0, -1);
@@ -59,7 +59,7 @@ function feedFrom(start: Reading[], token: Token, track: (stack: Reading[]) => v
             warnings.push(...(step.warnings ?? []));
             const node = (step.frame ?? top).close();
             const parent = last(below);
-            if (parent === undefined) return { kind: "ended", node, leftover: step.replay?.[0] ?? current, warnings };
+            if (missing(parent)) return { kind: "ended", node, leftover: step.replay?.[0] ?? current, warnings };
             stack = [...below.slice(0, -1), parent.childDone(node)];
             queue.unshift(...(step.replay ?? []), current);
         }
@@ -72,7 +72,7 @@ export function closeDownTo(start: Reading[], index: number): Reading[] {
     while (stack.length - 1 > index) {
         const top = last(stack);
         const parent = stack[stack.length - 2];
-        if (top === undefined || parent === undefined) break;
+        if (missing(top) || missing(parent)) break;
         stack = [...stack.slice(0, -2), parent.childDone(top.close())];
     }
     return stack;
@@ -87,6 +87,6 @@ export function readTokens(frame: Reading, tokens: Token[]): Node {
         stack = fed.stack;
     }
     const [bottom] = closeDownTo(stack, 0);
-    if (bottom === undefined) throw new Error("empty stack");
+    if (missing(bottom)) throw new Error("empty stack");
     return bottom.close();
 }

@@ -4,6 +4,7 @@
 import type { Span } from "./source.ts";
 import { ReadError } from "./words.ts";
 import type { Word } from "./words.ts";
+import { defined, missing } from "./util.ts";
 
 // A node of the output tree, shaped as the PEG grammar shapes it.
 export type Node = { [key: string]: unknown };
@@ -42,7 +43,23 @@ export function wordToken(word: Word, pre: Metadata[]): WordToken {
 // Where a word token starts, including the metadata written before it.
 export function wordStart(token: WordToken): number {
     const [first] = token.pre;
-    return first !== undefined ? (first.scope ?? first.meta).span[0] : token.span[0];
+    return defined(first) ? (first.scope ?? first.meta).span[0] : token.span[0];
+}
+
+// Where a token starts, including the metadata written before a word.
+export function tokenStart(token: Token): number {
+    return token.kind === "word" ? wordStart(token) : token.span[0];
+}
+
+// A text node with no flags and no paragraph.
+export function isEmptyText(text: Node): boolean {
+    return missing(text.flags) && text.paragraphs === null;
+}
+
+// The node with `post` added to its postfixes.
+export function withPost<T extends Node>(node: T, post: Node): T {
+    const before = Array.isArray(node.post) ? node.post : [];
+    return { ...node, post: [...before, post] };
 }
 
 // A particle already read with its metadata and postfixes, offered again as a token.
@@ -79,14 +96,14 @@ const CONSONANT_FAMILIES: Record<string, string> = { m: "MI", f: "FI", v: "VI", 
 
 export function particleFamily(word: string): string {
     const exact = EXACT_FAMILIES[word];
-    if (exact !== undefined) return exact;
+    if (defined(exact)) return exact;
     const [consonant = "", vowel = ""] = word;
     if (consonant === "a") return "A";
     if (consonant === "o") return "O";
     if (consonant === "n") return "NI";
     if (VOWEL_FAMILIES.includes(consonant)) return `${consonant}${vowel}`.toUpperCase();
     const family = CONSONANT_FAMILIES[consonant];
-    if (family === undefined) throw new Error(`particle with no family: ${JSON.stringify(word)}`);
+    if (missing(family)) throw new Error(`particle with no family: ${JSON.stringify(word)}`);
     return family;
 }
 
@@ -112,4 +129,11 @@ const VERB_STARTS = [
 
 export function startsVerb(token: Token): token is WordToken & { family: (typeof VERB_STARTS)[number] } {
     return isWord(token, ...VERB_STARTS);
+}
+
+// Words that can be defined: roots, compounds, freeform variables and GI.
+const DEFINABLE = ["Root", "Compound", "FFVariable", "GI"] as const;
+
+export function isDefinable(token: Token): token is WordToken & { family: (typeof DEFINABLE)[number] } {
+    return isWord(token, ...DEFINABLE);
 }

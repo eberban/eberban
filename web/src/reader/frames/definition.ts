@@ -4,7 +4,7 @@
 // they are held until BE shows they were an argument list, or another word shows they were the
 // start of the chain, to which they are then given back.
 
-import { Frame, refuse } from "./frame.ts";
+import { Frame, refuse, defined, missing } from "./frame.ts";
 import type { Reading, Step } from "./frame.ts";
 import { ChainFrame } from "./chain.ts";
 import { readTokens } from "./stack.ts";
@@ -18,10 +18,13 @@ export class DefinitionFrame extends Frame<DefinitionFrame> {
     readonly chain?: Node;
 
     accept(token: Token): Step {
-        if (this.chain !== undefined) return refuse();
-        if (this.args === undefined) {
+        if (defined(this.chain)) return refuse();
+        if (missing(this.args)) {
             if (isArgument(token)) return this.consume({ held: [...this.held, token] });
-            if (isWord(token, "BE")) return this.consume({ args: { list: this.held.map(particleNode), end: particleNode(token) }, held: [] });
+            if (isWord(token, "BE")) {
+                const args = { list: this.held.map(particleNode), end: particleNode(token) };
+                return this.consume({ args, held: [] });
+            }
         }
         return this.push(new ChainFrame({ single: false }), { held: [] }, this.held);
     }
@@ -33,7 +36,7 @@ export class DefinitionFrame extends Frame<DefinitionFrame> {
     close(): Node {
         // Closed before any token showed what the held particles were: they start the chain.
         const chain = this.chain ?? readTokens(new ChainFrame({ single: false }).startingAt(this.at), this.held);
-        return this.args !== undefined ? { args: this.args, chain } : { chain };
+        return defined(this.args) ? { args: this.args, chain } : { chain };
     }
 }
 
@@ -48,5 +51,5 @@ export function startsDefinition(token: Token): boolean {
 
 // A definition as sentences and binds write it: the chain alone when there is no argument list.
 export function definitionNode(definition: Node): unknown {
-    return definition.args !== undefined ? definition : definition.chain;
+    return defined(definition.args) ? definition : definition.chain;
 }

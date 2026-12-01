@@ -5,16 +5,15 @@
 // (possibly namespaced with PI), an inline assignment (BO), a particle verb (KI, BA, MI), a
 // quote, an enumeration (PE), a borrowing group or a number.
 
-import { Frame, fail, oneOrMany, refuse, last } from "./frame.ts";
+import { Frame, fail, oneOrMany, refuse, last, replaceLast, defined, missing } from "./frame.ts";
 import type { Reading, Step } from "./frame.ts";
 import { postfixFrame } from "./free.ts";
 import { EnumFrame } from "./enum.ts";
 import { BorrowingGroupFrame, NumberFrame } from "./number.ts";
 import { elidedForeignQuote, quoteFrame } from "./quotes.ts";
-import { isWord, particleNode, startsVerb } from "../tokens.ts";
+import { isDefinable, isWord, particleNode, startsVerb } from "../tokens.ts";
 import type { Node, Token, WordNode, WordToken } from "../tokens.ts";
 
-const DEFINABLE = ["Root", "Compound", "FFVariable", "GI"];
 const NUMBER_STARTS = ["TI", "JU", "JO", "JA", "JE", "JI"];
 
 // Reads `{ select?, verb }`.
@@ -32,30 +31,30 @@ export class VerbFrame extends Frame<VerbFrame> {
     }
 
     accept(token: Token): Step {
-        if (this.base !== undefined) {
+        if (defined(this.base)) {
             const postfix = this.allowPost ? postfixFrame(token) : undefined;
-            return postfix !== undefined ? this.push(postfix) : refuse();
+            return defined(postfix) ? this.push(postfix) : refuse();
         }
 
-        const lastModifier = last(this.modifiers);
+        // SI selects the verb when written first, else the ZI modifier before it.
+        const modifier = last(this.modifiers);
+        const select = defined(modifier) ? modifier.select : this.select;
         if (isWord(token, "SI")) {
-            if (lastModifier === undefined && this.select === undefined) return this.consume({ select: particleNode(token) });
-            if (lastModifier !== undefined && lastModifier.select === undefined) {
-                return this.consume({ modifiers: [...this.modifiers.slice(0, -1), { ...lastModifier, select: particleNode(token) }] });
-            }
-            return fail("SI must be followed by a verb", token.span);
+            if (defined(select)) return fail("SI must be followed by a verb", token.span);
+            if (missing(modifier)) return this.consume({ select: particleNode(token) });
+            const selected = { ...modifier, select: particleNode(token) };
+            return this.consume({ modifiers: replaceLast(this.modifiers, selected) });
         }
         if (isWord(token, "ZI")) return this.consume({ modifiers: [...this.modifiers, { modifier: particleNode(token) }] });
         if (startsVerb(token)) return this.startBase(token);
 
-        const selected = lastModifier !== undefined ? lastModifier.select !== undefined : this.select !== undefined;
-        if (selected) return fail("SI must be followed by a verb", token.span);
+        if (defined(select)) return fail("SI must be followed by a verb", token.span);
         return fail("ZI must be followed by a verb", token.span);
     }
 
     // The verb itself, started by this token.
     private startBase(token: WordToken): Step {
-        if (DEFINABLE.includes(token.family) || token.family === "MI") return this.push(new DefinableFrame({ miStart: true }));
+        if (isDefinable(token) || isWord(token, "MI")) return this.push(new DefinableFrame({ miStart: true }));
         if (isWord(token, "BO")) return this.push(new InlineAssignmentFrame());
         if (isWord(token, "KI", "BA")) return this.consume({ base: particleNode(token) });
         if (isWord(token, "PE")) return this.push(new EnumFrame());
@@ -63,24 +62,24 @@ export class VerbFrame extends Frame<VerbFrame> {
         if (NUMBER_STARTS.includes(token.family)) return this.push(new NumberFrame());
         if (isWord(token, "COI")) return this.consume({ base: elidedForeignQuote(token) });
         const quote = quoteFrame(token);
-        if (quote !== undefined) return this.push(quote);
+        if (defined(quote)) return this.push(quote);
         return fail(`${token.family} cannot start a verb`, token.span);
     }
 
     childDone(node: Node): Reading {
-        if (this.base === undefined) return this.with({ base: node });
+        if (missing(this.base)) return this.with({ base: node });
         return this.with({ post: [...this.post, node] });
     }
 
     close(): Node {
-        if (this.base === undefined) {
-            const span = this.select?.span ?? [0, 0];
-            return fail(this.modifiers.length > 0 ? "ZI must be followed by a verb" : "SI must be followed by a verb", span);
+        if (missing(this.base)) {
+            const particle = this.modifiers.length > 0 ? "ZI" : "SI";
+            return fail(`${particle} must be followed by a verb`, this.select?.span ?? [0, 0]);
         }
         const verb: Node = { ...this.base };
         if (this.modifiers.length > 0) verb.modifiers = oneOrMany(this.modifiers);
         if (this.post.length > 0) verb.post = this.post;
-        return this.select !== undefined ? { select: this.select, verb } : { verb };
+        return defined(this.select) ? { select: this.select, verb } : { verb };
     }
 }
 
@@ -99,8 +98,8 @@ export class DefinableFrame extends Frame<DefinableFrame> {
     }
 
     accept(token: Token): Step {
-        if (this.last === undefined || this.afterPI) {
-            if (token.kind === "word" && DEFINABLE.includes(token.family)) {
+        if (missing(this.last) || this.afterPI) {
+            if (isDefinable(token)) {
                 const node = token.pre.length > 0 ? { pre: token.pre, ...token.node } : token.node;
                 return this.consume({ last: { node, mi: false }, afterPI: false });
             }
@@ -110,13 +109,14 @@ export class DefinableFrame extends Frame<DefinableFrame> {
             return fail("Expected a definable word (root, compound, freeform variable or GI)", token.span);
         }
         if (isWord(token, "PI")) {
-            return this.consume({ namespace: [...this.namespace, { parent: this.last.node, sep: particleNode(token) }], afterPI: true });
+            const namespace = { parent: this.last.node, sep: particleNode(token) };
+            return this.consume({ namespace: [...this.namespace, namespace], afterPI: true });
         }
         return refuse();
     }
 
     close(): Node {
-        if (this.last === undefined || this.afterPI) return fail("PI must be followed by a definable word", this.at);
+        if (missing(this.last) || this.afterPI) return fail("PI must be followed by a definable word", this.at);
         if (this.last.mi) {
             if (this.namespace.length === 0 && this.miStart) return this.last.node;
             return fail("A namespaced word must end with a definable word (root, compound, freeform variable or GI)", spanOf(this.last.node));
@@ -132,10 +132,10 @@ export class InlineAssignmentFrame extends Frame<InlineAssignmentFrame> {
     readonly verb?: Node;
 
     accept(token: Token): Step {
-        if (this.start === undefined && isWord(token, "BO")) return this.consume({ start: token });
-        if (this.start === undefined || this.verb !== undefined) return refuse();
+        if (missing(this.start) && isWord(token, "BO")) return this.consume({ start: token });
+        if (missing(this.start) || defined(this.verb)) return refuse();
         if (isWord(token, "KI")) return this.consume({ verb: particleNode(token) });
-        if (token.kind === "word" && DEFINABLE.includes(token.family)) return this.push(new DefinableFrame({ miStart: false }));
+        if (isDefinable(token)) return this.push(new DefinableFrame({ miStart: false }));
         return fail("BO must be followed by KI or a definable word", token.span);
     }
 
@@ -144,7 +144,7 @@ export class InlineAssignmentFrame extends Frame<InlineAssignmentFrame> {
     }
 
     close(): Node {
-        if (this.start === undefined || this.verb === undefined) return fail("BO must be followed by KI or a definable word", this.start?.span ?? [0, 0]);
+        if (missing(this.start) || missing(this.verb)) return fail("BO must be followed by KI or a definable word", this.start?.span ?? [0, 0]);
         return { kind: "InlineAssignment", pre: this.start.pre, start: this.start.node, verb: this.verb };
     }
 }
