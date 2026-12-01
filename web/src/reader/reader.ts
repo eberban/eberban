@@ -30,8 +30,8 @@ import type { Span } from "./source.ts";
 import { last } from "./frames/frame.ts";
 import type { Reading } from "./frames/frame.ts";
 import { FrameError, closeDownTo, feed } from "./frames/stack.ts";
-import { TextFrame } from "./frames/text.ts";
-import type { TextContext } from "./frames/text.ts";
+import { SentenceFrame, TextFrame } from "./frames/text.ts";
+import type { OpenSentence, TextContext } from "./frames/text.ts";
 
 export type ReadResult =
     | { kind: "tree"; tree: Node; warnings: Warning[] }
@@ -114,6 +114,8 @@ interface Gibberish {
     message: string;
     span: Span;
     from: number;
+    // The sentence it erases with RA, read up to the token that failed.
+    open?: OpenSentence;
 }
 
 class Reader {
@@ -171,18 +173,23 @@ class Reader {
     private step(): "pending" | undefined {
         const before = this.stack;
         // Gibberish starts at the metadata held before the unit, if any.
-        const [held] = this.pre;
-        const start = held !== undefined ? (held.scope ?? held.meta).span[0] : (this.scope?.span[0] ?? this.pos);
+        const held = this.heldStart();
         let read: { token?: Token; from: number } | "pending";
         try {
             read = this.nextToken();
         } catch (e) {
             if (!(e instanceof ReadError)) throw e;
-            this.enterGibberish(before, e, start);
+            this.enterGibberish(before, e, held ?? this.pos);
             return;
         }
         if (read === "pending") return read;
-        if (read.token !== undefined) this.offerOrGibberish(read.token, read.from);
+        if (read.token !== undefined) this.offerOrGibberish(read.token, held ?? read.from);
+    }
+
+    // Where the metadata held starts, if any.
+    private heldStart(): number | undefined {
+        const [held] = this.pre;
+        return held !== undefined ? (held.scope ?? held.meta).span[0] : this.scope?.span[0];
     }
 
     // The next token, or no token when the unit was metadata or RA. `from`: where the unit starts.
@@ -291,14 +298,16 @@ class Reader {
 
     // # RA
 
-    // RA read normally: the sentence being read is erased, kept if it reads to its end.
+    // RA read normally: the sentence being read is erased, kept if it reads to its end. Metadata
+    // held is erased with it, and the sentence does not read to its end.
     private erase(eraser: string, restEnd: number): void {
+        const held = this.heldStart();
         this.pre = [];
         this.scope = undefined;
         const index = innermostText(this.stack);
         const text = this.textAt(index);
         let closed: TextFrame | undefined;
-        if (this.stack.length - 1 > index) {
+        if (this.stack.length - 1 > index && !(text.open !== undefined && held !== undefined)) {
             try {
                 closed = this.closedDownTo(index);
             } catch (e) {
@@ -307,9 +316,12 @@ class Reader {
         }
         // Without an open sentence, the frames closed are a paragraph's postfixes, kept on its PO.
         let erased: TextFrame;
-        if (closed === undefined) erased = text.erasedInvalid(this.raw(text.open?.restStart ?? restEnd, restEnd), eraser);
-        else if (text.open !== undefined) erased = closed.erasedLast(eraser);
-        else erased = closed.erasedInvalid("", eraser);
+        if (closed === undefined) {
+            const open = openSentence(this.stack, index, held ?? restEnd);
+            const postfix = this.stack[index + 1]?.at[0];
+            erased = text.erasedInvalid(this.raw(open?.restStart ?? postfix ?? held ?? restEnd, restEnd), eraser, open?.starter ?? null);
+        } else if (text.open !== undefined) erased = closed.erasedLast(eraser);
+        else erased = closed.erasedInvalid(this.raw(held ?? restEnd, restEnd), eraser);
         this.stack = [...this.stack.slice(0, index), erased];
     }
 
@@ -323,10 +335,12 @@ class Reader {
     // # Gibberish
 
     private enterGibberish(stack: Reading[], error: ReadError, from: number): void {
+        const text = innermostText(stack);
+        const open = this.stack[text] === stack[text] ? openSentence(this.stack, text, from) : undefined;
         this.stack = stack;
         this.pre = [];
         this.scope = undefined;
-        this.gibberish = { text: innermostText(stack), message: error.message, span: error.span, from };
+        this.gibberish = { text, message: error.message, span: error.span, from, open };
         this.pos = from;
     }
 
@@ -368,8 +382,9 @@ class Reader {
 
     private eraseGibberish(gibberish: Gibberish, eraser: string, span: Span, restEnd: number): void {
         const text = this.textAt(gibberish.text);
-        const rest = this.raw(text.open?.restStart ?? gibberish.from, restEnd);
-        this.stack = [...this.stack.slice(0, gibberish.text), text.erasedInvalid(rest, eraser)];
+        const open = gibberish.open ?? text.open;
+        const rest = this.raw(open?.restStart ?? gibberish.from, restEnd);
+        this.stack = [...this.stack.slice(0, gibberish.text), text.erasedInvalid(rest, eraser, open?.starter ?? null)];
         this.gibberish = undefined;
         this.pos = span[1];
     }
@@ -406,6 +421,28 @@ class Reader {
     private raw(start: number, end: number): string {
         return this.text.slice(start, Math.max(start, end)).trim();
     }
+}
+
+// The sentence being read in the text at `index`, its starter carrying the postfixes read to
+// their end. The rest starts after them: at the postfix still open, else at `next`.
+function openSentence(stack: Reading[], index: number, next: number): OpenSentence | undefined {
+    const text = stack[index];
+    if (!(text instanceof TextFrame) || text.open === undefined) return undefined;
+    const open = text.open;
+    const sentence = stack[index + 1];
+    if (open.starter === null || !(sentence instanceof SentenceFrame) || sentence.starter === undefined) return open;
+    if (sentence.restStart !== undefined) return { ...open, starter: sentence.starter, restStart: sentence.restStart };
+    const child = stack[index + 2];
+    if (child === undefined) return { ...open, starter: sentence.starter, restStart: next };
+    if (sentence.awaiting === "post") {
+        try {
+            const closed = closeDownTo(stack, index + 1)[index + 1];
+            if (closed instanceof SentenceFrame && closed.starter !== undefined) return { ...open, starter: closed.starter, restStart: next };
+        } catch (e) {
+            if (!(e instanceof ReadError)) throw e;
+        }
+    }
+    return { ...open, starter: sentence.starter, restStart: child.at[0] };
 }
 
 function innermostText(stack: Reading[]): number {

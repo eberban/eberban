@@ -79,10 +79,26 @@ describe("RA", () => {
         expect(erased.definition.resume.start.word).toBe("pa");
     });
 
+    it("keeps the postfixes of a sentence starter read to their end", () => {
+        const [erased] = tree("o de meon ra a mo").paragraphs[0].sentences;
+        expect(erased.starter.post).toHaveLength(1);
+        expect(erased.rest).toBe("");
+        const [cut] = tree("o de ra a mo").paragraphs[0].sentences;
+        expect(cut.starter.post).toBeUndefined();
+        expect(cut.rest).toBe("de");
+    });
+
+    it("erases the metadata held", () => {
+        expect(sentences(tree("a mi du ra a mo"))).toEqual(["Erased Invalid:mi du", "A Sentence"]);
+        expect(sentences(tree("di ra a mo"))).toEqual(["Erased Invalid:di", "A Sentence"]);
+        expect(sentences(tree("di de ja ra a mo"))).toEqual(["Erased Invalid:di de ja", "A Sentence"]);
+    });
+
     it("keeps the postfixes of PO", () => {
         const [paragraph] = tree("po de mi ra a mo").paragraphs;
         expect(paragraph.starter.post).toHaveLength(1);
         expect(sentences({ paragraphs: [paragraph] })).toEqual(["Erased Invalid:", "A Sentence"]);
+        expect(sentences(tree("po de ra a mo"))).toEqual(["Erased Invalid:de", "A Sentence"]);
     });
 });
 

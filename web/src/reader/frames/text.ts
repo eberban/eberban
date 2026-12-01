@@ -118,8 +118,8 @@ export class TextFrame extends Frame<TextFrame> {
     }
 
     // A sentence that is not complete or not grammatical, erased by RA.
-    erasedInvalid(rest: string, eraser: string): TextFrame {
-        const node = { kind: "Erased Invalid", starter: this.open?.starter ?? null, rest, eraser };
+    erasedInvalid(rest: string, eraser: string, starter: Node | null = this.open?.starter ?? null): TextFrame {
+        const node = { kind: "Erased Invalid", starter, rest, eraser };
         return this.withSentence(node).with({ awaiting: undefined, open: undefined, afterErasure: true });
     }
 
@@ -149,6 +149,8 @@ export class SentenceFrame extends Frame<SentenceFrame> {
     readonly defined?: Node;
     readonly definition?: Node;
     readonly awaiting?: "post" | "defined" | "definition";
+    // Where the sentence goes on after its starter and the starter's postfixes.
+    readonly restStart?: number;
 
     accept(token: Token): Step {
         if (this.starter === undefined) {
@@ -163,13 +165,14 @@ export class SentenceFrame extends Frame<SentenceFrame> {
             const postfix = this.starter.elided === true ? undefined : postfixFrame(token);
             if (postfix !== undefined) return this.push(postfix, { awaiting: "post" });
         }
+        const restStart = this.restStart ?? (token.kind === "word" ? wordStart(token) : token.span[0]);
         if (family !== "A" && this.defined === undefined) {
             if (token.kind !== "word" || !["Root", "Compound", "FFVariable", "GI"].includes(token.family)) {
                 return fail(`${family} must be followed by a definable word (root, compound, freeform variable or GI, possibly namespaced)`, token.span);
             }
-            return this.push(new DefinableFrame({ miStart: false }), { awaiting: "defined" });
+            return this.push(new DefinableFrame({ miStart: false }), { awaiting: "defined", restStart });
         }
-        return this.push(new DefinitionFrame(), { awaiting: "definition" });
+        return this.push(new DefinitionFrame(), { awaiting: "definition", restStart });
     }
 
     childDone(node: Node): Reading {
