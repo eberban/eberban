@@ -14,7 +14,8 @@
 // When a word fits nowhere, the innermost open text turns to gibberish: the reader skips
 // space-separated chunks, looking only for RA, which erases the sentence, or, after a space, the
 // CAI or DAI closing the quote or parenthetical, which keeps the gibberish as a node of its text.
-// A quote whose text ends in gibberish at the end of the text has its CAI elided.
+// A quote whose text ends in gibberish at the end of the text has its CAI elided. A foreign quote
+// left open at the end of the text never turns to gibberish: the text is unfinished.
 //
 // The text can be fed in pieces. A state never changes: feeding returns a new state, which reads
 // as far as the text allows deciding. The tail that more input could change (`mi` may become
@@ -204,6 +205,10 @@ class Reader {
         if (mode === "foreign") {
             const foreign = readForeign(this.text, this.pos, this.final);
             if (foreign.kind === "pending") return "pending";
+            if (foreign.kind === "unclosed") {
+                this.result = { kind: "error", message: foreign.message, span: foreign.span, warnings: this.warnings };
+                return { from: foreign.span[0] };
+            }
             if (foreign.kind === "error") throw new ReadError(foreign.message, foreign.span);
             this.pos = foreign.span[1];
             return { token: foreign, from: foreign.span[0] };

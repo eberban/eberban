@@ -2,6 +2,7 @@
 // - `[`, then any characters up to the first `]`;
 // - a delimiter word directly followed by `[`, then any characters up to a `]` directly followed by
 //   the same word.
+// A text ending before the closing `]` is unfinished: the content is not read as words.
 
 import { Source } from "./source.ts";
 import type { Span } from "./source.ts";
@@ -11,7 +12,8 @@ import { defined } from "./util.ts";
 export type ForeignResult =
     | { kind: "foreign"; delim?: string; content: string; span: Span }
     | { kind: "pending" }
-    | { kind: "error"; message: string; span: Span };
+    | { kind: "error"; message: string; span: Span }
+    | { kind: "unclosed"; message: string; span: Span };
 
 const UNCLOSED = "Unclosed foreign quote (missing ])";
 const NO_CONTENT = "CO must be followed by [ or by a delimiter word and [";
@@ -21,7 +23,7 @@ export function readForeign(text: string, pos: number, final: boolean): ForeignR
     const open = openingBracket(src, pos);
     if (defined(open)) {
         const close = text.indexOf("]", open + 1);
-        if (close === -1) return final ? { kind: "error", message: UNCLOSED, span: [open, text.length] } : { kind: "pending" };
+        if (close === -1) return final ? { kind: "unclosed", message: UNCLOSED, span: [open, text.length] } : { kind: "pending" };
         return { kind: "foreign", content: text.slice(open + 1, close), span: [pos, close + 1] };
     }
 
@@ -49,7 +51,7 @@ export function readForeign(text: string, pos: number, final: boolean): ForeignR
             return { kind: "foreign", delim, content: text.slice(after + 1, close), span: [pos, end.span[1]] };
         }
     }
-    return final ? { kind: "error", message: UNCLOSED, span: [after, text.length] } : { kind: "pending" };
+    return final ? { kind: "unclosed", message: UNCLOSED, span: [after, text.length] } : { kind: "pending" };
 }
 
 // The `[` at pos, after spaces only.

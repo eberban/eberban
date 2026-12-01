@@ -99,6 +99,11 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
    - DI before RI stays on the erased chain node, with a warning. The PEG moves it onto the
      word after RI. Why: it is written before the eraser, so RI erases it with the chain;
      moved onto the next word, it would escape the erasure.
+   - A foreign quote still open at the end of the text (`co [` or `co x[` with no closer) makes
+     the text unfinished: an error for the whole text, never gibberish, even inside a quote. Its
+     raw content is not read as words, so a `ra` in it erases nothing. The PEG turns the text
+     from `co` to erased invalid text at such a `ra`. mia, paraphrased (2026-12-01): a closer
+     missing well after the start must not retroactively invalidate the `co`.
    - A digit is strictly equivalent to its TI word (`3` is `to`), as if that word had been
      written, delimited on both sides; the digit node carries `word` next to `symbol`, which
      keeps the written form for display. PA resumes `3` with `to` and the reverse. Not inside

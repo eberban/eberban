@@ -84,6 +84,18 @@
 - text: "co bar[unclosed"
   error: "Unclosed foreign quote"
 
+- text: "a mi co [foo ra a mo"
+  shape: "~ra | a: mo-E"
+  reader:
+    error: "Unclosed foreign quote"
+  note: the text is unfinished; RA in the raw content does not erase the CO in the reader
+
+- text: "a mi ca a co [foo ra a mo"
+  shape: "a: mi-E > ca{~ra | a: mo-E}-E"
+  reader:
+    error: "Unclosed foreign quote"
+  note: inside a quote too, the reader does not turn the open foreign quote to gibberish
+
 - text: "co bu [x]bu"
   error: "No space is allowed between the delimiter word and ["
   note: the delimiter word is glued to the opening bracket

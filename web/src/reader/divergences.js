@@ -78,6 +78,7 @@ const UNCLOSED_EMPTY_QUOTE = "Unclosed quote (missing cai)";
 const ERASED_NEEDS_STARTER = "After erasing a sentence with RA, the following sentence starter cannot be elided";
 const UNCLOSED_SPELLING = "Unclosed spelling quote (missing cei)";
 const NOT_SYLLABLE = "Expected a syllable, or CEI to close the spelling quote";
+const UNCLOSED_FOREIGN = "Unclosed foreign quote (missing ])";
 const UNCLOSED_PARENTHETICAL = "Unclosed parenthetical (missing dai)";
 const UNMATCHED_CLOSER = /^There is no \w+ scope still open for this \w+ to attach to/;
 const LEADING_RA = /^(ra)+(\s|$)/;
@@ -106,6 +107,7 @@ export function decidedDivergence(text, peg, result) {
     if (result.kind === "tree" && splitsErasure(peg.tree)) return "RA erases the whole current sentence";
     if (result.kind === "error" && result.message === UNCLOSED_SPELLING && /\bra\b/.test(text)) return "RA is a syllable in a spelling quote";
     if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && /\bra\b/.test(text)) return "RA in a parenthetical erases inside it only";
+    if (result.kind === "error" && result.message === UNCLOSED_FOREIGN) return "an unclosed foreign quote leaves the text unfinished";
     if (result.kind === "tree" && /[0-9]/.test(text) && sortedJson(withoutDigitWords(result.tree)) === sortedJson(peg.tree)) {
         return "a digit carries its TI word";
     }
