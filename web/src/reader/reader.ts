@@ -1,3 +1,5 @@
+// EBERBAN READER - v0.68.0
+//
 // The reader: reads the text one unit at a time and offers each token to the frame on top of the
 // stack (see frames/frame.ts for the contract). The stack starts with the root text frame; the
 // text ends when that frame refuses the end of the text.
