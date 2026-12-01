@@ -20,6 +20,7 @@ import { postfixFrame } from "./free.ts";
 import { VerbFrame } from "./verb.ts";
 import { elided, isWord, particleNode, particleToken, startsVerb, withPost } from "../tokens.ts";
 import type { Metadata, Node, Token, WordNode, WordToken } from "../tokens.ts";
+import { PA_RESUME, sameTree } from "../compare.ts";
 
 const PA_NEEDS_VERB = "PA must be followed by a verb, for which it'll resume bindings to the latest instance up the chains";
 
@@ -218,7 +219,7 @@ export class ChainFrame extends Frame<ChainFrame> {
         for (let i = this.open.length - 1; i >= 0; i--) {
             const index = this.open[i];
             const step = defined(index) ? this.entries[index] : undefined;
-            if (missing(step) || !sameStructure(step.verb, resume.verb)) continue;
+            if (missing(step) || !sameTree(step.verb, resume.verb, PA_RESUME)) continue;
             const entry: Entry = { negations: [], resumes: index, start: resume.start, select: resume.select, verb: resume.verb, groups: [] };
             // The steps after the resumed one are closed: a later resume cannot reach them.
             const open = this.open.slice(0, i + 1);
@@ -358,22 +359,4 @@ function stepNode(entry: Entry): Node {
 function bindNode(bind: Bind): Node {
     const node = { start: bind.start, inner: bind.inner };
     return defined(bind.negation) ? { wide_negation: bind.negation, ...node } : node;
-}
-
-// Equality ignoring source spans, how digits are written (a digit equals its TI word), attached
-// metadata and chains erased by RI, except in the text of a quote, which is compared as quoted.
-function sameStructure(a: unknown, b: unknown): boolean {
-    return JSON.stringify(comparable(a, false)) === JSON.stringify(comparable(b, false));
-}
-
-function comparable(value: unknown, quoted: boolean): unknown {
-    if (Array.isArray(value)) return value.map(v => comparable(v, quoted));
-    if (typeof value !== "object" || value === null) return value;
-    const inQuote = "kind" in value && value.kind === "GrammaticalQuote";
-    const kept = Object.entries(value).flatMap(([key, child]): [string, unknown][] => {
-        if (key === "span" || key === "symbol") return [];
-        if (!quoted && (key === "pre" || key === "post" || key === "erased")) return [];
-        return [[key, comparable(child, quoted || (inQuote && key === "text"))]];
-    });
-    return Object.fromEntries(kept);
 }
