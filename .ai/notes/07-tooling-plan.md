@@ -1,13 +1,15 @@
 # Tooling plan
 
-What was agreed with mia in the session of 2026-09-16/17, with the words that agreed it. Items 1,
-2 and 3 are implemented; the rest is not.
+What was agreed with mia in the session of 2026-09-16/17, with the words that agreed it, and the
+incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; the rest is not.
 
 ## Constraints
 
 - mia: "i'd like to avoid breaking up stuff outside of the PEG grammar, or replacing it. PEG
   grammar required a lot of work and it is non trivial to make changes to it". The grammar stays
-  the only parser; tools consume `eberban.peggy.js` output.
+  as is; tools consume the tree it defines. The incremental reader (item 7) is a second parser
+  building the same tree, checked against the PEG. mia, 2026-12-01, paraphrased: once the reader
+  is finished, the PEG is removed entirely; until then, PEG bugs are not fixed.
 - mia, on `.ai/`: "i prefered to use that to not be opinionated on which AI to use". No
   vendor-specific directories in the repository.
 - New tooling in TypeScript inside `web/` so it imports the parser directly (assumption stated to
@@ -19,7 +21,9 @@ What was agreed with mia in the session of 2026-09-16/17, with the words that ag
    complex. at least it would easily catch regression if we ever update the PEG grammar."
    - `web/src/grammar/corpus/*.yaml`, one file per grammar area, format and shape notation in
      the corpus `README.md`. Cases carry `shape` (one-line structure), `error` (message
-     substring), `warning`, `snapshot`, or `todo` for expectations pending a decision.
+     substring), `warning`, `snapshot`, or `todo` for expectations pending a decision. Cases run
+     on the PEG and on the reader; a `reader` block replaces the checks where the reader
+     deliberately differs.
    - `web/src/grammar/corpus-properties.test.js`: every dictionary root and compound parses as
      itself, concatenated roots re-segment.
    - CLI in `web/`: `npm run cli -- parse "<text>"` prints the shape line and glosses,
@@ -60,6 +64,73 @@ What was agreed with mia in the session of 2026-09-16/17, with the words that ag
 6. **Vocabulary tooling.** mia: "why not". `propose-root` (generator + collision check + prefix
    family and vowel-scale patterns + nearest existing forms), `dict add` writing the entry and
    its id. Design guidelines: [09-vocabulary-design.md](09-vocabulary-design.md).
+7. **Incremental reader** (implemented). TypeScript under `web/src/reader/`: reads word by word
+   with a stack of frames, no lookahead and no backtracking. mia, paraphrased: the reader aims
+   to be a much simpler parser that fixes the problems caused by the PEG's complexity. It builds
+   the same tree as the PEG except where a decision below says otherwise; the parse corpus and
+   the fuzz compare both to catch regressions, and where they diverge, the decisions here are
+   the reference, not the PEG. Error messages may differ (more precise is welcome). Decisions
+   with mia, 2026-11-30 and 2026-12-01, each with why it departs from the PEG:
+   - Words are read independently of syntax (`a mi vatsla` reads `vatsla`). Why: the PEG's
+     segmentation depends on the syntax around a word, and read `va tsla` there.
+   - RA erases the whole current sentence of the innermost open text, never past a quote or
+     parenthetical boundary; `ra ra` erases one sentence; `ra` with nothing to erase does
+     nothing. This holds even when the sentence read to its end before the junk (`a mi cai ra`
+     erases `mi cai`). Why: the PEG ends a sentence wherever the next word may follow a finished
+     sentence (`cai`, `vei`, `fi`...), and RA then erases only the junk after it. mia: that split
+     was problematic; the PEG needs the rule to avoid misparsing some passages, the reader, with
+     no backtracking, does not.
+   - Grammatical quotes (`ca`, `da`) keep the text they cannot read as a `Gibberish` node, with
+     a warning, from the start of the current sentence until `ra` or a spaced `cai`/`dai`; the
+     text around reads on. Any word that can neither continue the quoted text nor close the
+     quote turns to gibberish, valid word or not: `ca a ke pi cai` and `ca a ke nt cai` both give
+     `~{a ke ...}`. Why the same for both: they are the same kind of error, words that do not
+     form a valid text. In the root text, gibberish without `ra` is an error. The PEG fails on
+     the whole text instead. Why a warning: the reader's result has no error local to a part of
+     the text, and an error in a quote must not leak out of it; a quote may cite invalid text,
+     or text its author believes valid.
+   - The only empty quote is `ca cai`: CAI is elided (at the end of the text, or before
+     FI/VEI/PEI/BU/PA/DAI) only once the quote read something, whatever it is: a sentence, an
+     erased sentence, gibberish, or language flags. After a bare `ca`, any word is gibberish in
+     the quote (`ca vi mi`, `ca fi mo`), and `ca` at the end of the text is an unclosed quote.
+     The PEG elides CAI right after `ca`, before any word, and reads `vi mi` outside an empty
+     quote. Why: an elidable CAI exists to simplify using quotes inside other structures;
+     shortening `ca cai` for an empty quote brings nothing and is not intuitive.
+   - DI before RI stays on the erased chain node, with a warning. The PEG moves it onto the
+     word after RI. Why: it is written before the eraser, so RI erases it with the chain;
+     moved onto the next word, it would escape the erasure.
+   - A foreign quote still open at the end of the text (`co [` or `co x[` with no closer) makes
+     the text unfinished: an error for the whole text, never gibberish, even inside a quote. Its
+     raw content is not read as words, so a `ra` in it erases nothing. The PEG turns the text
+     from `co` to erased invalid text at such a `ra`. mia, paraphrased (2026-12-01): a closer
+     missing well after the start must not retroactively invalidate the `co`.
+   - A digit is strictly equivalent to its TI word (`3` is `to`), as if that word had been
+     written, delimited on both sides; the digit node carries `word` next to `symbol`, which
+     keeps the written form for display. PA resumes `3` with `to` and the reverse. Not inside
+     foreign quotes: their content is raw text. The PEG gives digits no `word`, so its PA
+     compares `3` and `to` as different verbs. mia, paraphrased (2026-12-01): reading a digit is
+     the same as reading its TI word, well delimited.
+   - PA ignores the metadata attached to the verbs it compares (DI, DU, DE, DA) and the chains
+     erased by RI in them, except inside the text of a `ca` quote: a quote is opaque, compared
+     as quoted. The PEG compares them. mia (2026-12-01): the PA comparison must ignore attached
+     metadata; PA compares only what remains after erasure. A PA inside a quote reads as
+     anywhere else.
+   - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
+     (`mi` may become `mia`); `end()` reads as if the text ended there.
+   - Wired into the CLI (`--reader`), the visual parser (parser selector, status and timings),
+     and the parse corpus. `node src/reader/fuzz.mjs` lists divergences on random texts.
+   - Intended as is, not PEG artifacts to simplify away (mia, 2026-12-01):
+     - The tree shape, elided particle nodes included. mia, paraphrased: the tree was designed by
+       hand to be readable, much better than the PEG's raw output, and other tools consume it;
+       nodes showing elided particles are wanted.
+     - After a sentence erased by RA, the next sentence writes its A/O/NI. mia, paraphrased: this
+       is required for speakers, otherwise it is not clear that a new sentence starts.
+     - The grammar features the reader handles with held or given back tokens: KI/GI/BA held
+       until BE, BI given back when it negates neither a step nor a bind, PA resuming up the
+       chains. mia, paraphrased: the grammar itself does not change without a good reason, and
+       these features are all intended.
+   - Open: digits in gibberish; a completion query (what may come next), usages to define
+     first.
 
 ## Not agreed, listed for completeness
 

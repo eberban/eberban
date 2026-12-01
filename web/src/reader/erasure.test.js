@@ -1,0 +1,210 @@
+// RA, RI and gibberish, where the reader follows its own rules rather than the PEG grammar:
+// - RA erases the sentence being read in the innermost open text, never across a quote or
+//   parenthetical boundary, whole even when it read to its end before a word that fits nowhere;
+// - a quote or parenthetical keeps the text it cannot read as gibberish, closed by CAI or DAI
+//   after a space; RA in gibberish erases the sentence.
+
+import { describe, it, expect } from "vitest";
+import { read } from "./reader.ts";
+
+// The sentences of a text, as "kind" or "kind:rest" for erased and gibberish ones.
+function sentences(text) {
+    return (text.paragraphs ?? []).flatMap(p => p.sentences).map(s => {
+        if (s.kind === "Erased Invalid") return `${s.kind}:${s.rest}`;
+        if (s.kind === "Gibberish") return `${s.kind}:${s.content}`;
+        return s.kind;
+    });
+}
+
+function tree(text) {
+    const result = read(text);
+    if (result.kind === "error") throw new Error(`${text}: ${result.message}`);
+    return result.tree;
+}
+
+// The text of the first quote or parenthetical.
+function nested(text) {
+    const find = node => {
+        if (typeof node !== "object" || node === null) return undefined;
+        if (node.kind === "GrammaticalQuote") return node.text;
+        if (node.kind === "Parenthetical") return node.content;
+        for (const value of Object.values(node)) {
+            const found = find(value);
+            if (found !== undefined) return found;
+        }
+        return undefined;
+    };
+    return find(tree(text));
+}
+
+describe("RA", () => {
+    it("keeps a complete sentence, marked erased", () => {
+        expect(sentences(tree("a mi ra a mo"))).toEqual(["Erased A Sentence", "A Sentence"]);
+    });
+
+    it("replaces an incomplete sentence by its text", () => {
+        expect(sentences(tree("a mi vi ra a mo"))).toEqual(["Erased Invalid:mi vi", "A Sentence"]);
+    });
+
+    it("erases inside a parenthetical only", () => {
+        expect(sentences(nested("a mi da a ke ra a mo dai"))).toEqual(["Erased A Sentence", "A Sentence"]);
+    });
+
+    it("does not reach out of an unclosed parenthetical", () => {
+        expect(read("a mi da a ke ra a mo").kind).toBe("error");
+    });
+
+    it("erases an empty sentence at the start of a quote", () => {
+        expect(sentences(nested("a mi ca ra cai"))).toEqual(["Erased Invalid:"]);
+    });
+
+    it("erases nothing at the start of the text", () => {
+        expect(sentences(tree("ra a mi"))).toEqual(["Erased Invalid:", "A Sentence"]);
+        expect(sentences(tree("rara a mi"))).toEqual(["Erased Invalid:", "A Sentence"]);
+    });
+
+    it("needs the next sentence starter written", () => {
+        expect(read("a mi ra mo").kind).toBe("error");
+    });
+
+    it("erases a complete sentence followed by a word that fits nowhere", () => {
+        expect(sentences(tree("a mi cai ra a mo"))).toEqual(["Erased Invalid:mi cai", "A Sentence"]);
+        expect(sentences(tree("a ci bo be ra a mo"))).toEqual(["Erased Invalid:ci bo be", "A Sentence"]);
+        expect(sentences(tree("a mi ca a ke vei ra a mo"))).toEqual(["Erased Invalid:mi ca a ke vei", "A Sentence"]);
+    });
+
+    it("keeps the PA resume read last", () => {
+        const [erased] = tree("a mi pa mi ra a ke").paragraphs[0].sentences;
+        expect(erased.kind).toBe("Erased A Sentence");
+        expect(erased.definition.resume.start.word).toBe("pa");
+    });
+
+    it("keeps the postfixes of a sentence starter read to their end", () => {
+        const [erased] = tree("o de meon ra a mo").paragraphs[0].sentences;
+        expect(erased.starter.post).toHaveLength(1);
+        expect(erased.rest).toBe("");
+        const [cut] = tree("o de ra a mo").paragraphs[0].sentences;
+        expect(cut.starter.post).toBeUndefined();
+        expect(cut.rest).toBe("de");
+    });
+
+    it("erases the metadata held", () => {
+        expect(sentences(tree("a mi du ra a mo"))).toEqual(["Erased Invalid:mi du", "A Sentence"]);
+        expect(sentences(tree("di ra a mo"))).toEqual(["Erased Invalid:di", "A Sentence"]);
+        expect(sentences(tree("di de ja ra a mo"))).toEqual(["Erased Invalid:di de ja", "A Sentence"]);
+    });
+
+    it("keeps the postfixes of PO", () => {
+        const [paragraph] = tree("po de mi ra a mo").paragraphs;
+        expect(paragraph.starter.post).toHaveLength(1);
+        expect(sentences({ paragraphs: [paragraph] })).toEqual(["Erased Invalid:", "A Sentence"]);
+        expect(sentences(tree("po de ra a mo"))).toEqual(["Erased Invalid:de", "A Sentence"]);
+    });
+});
+
+describe("gibberish", () => {
+    it("is erased by RA after a space", () => {
+        expect(sentences(tree("a mi bdan ra a mo"))).toEqual(["Erased Invalid:mi bdan", "A Sentence"]);
+    });
+
+    // `[` reads as a space, so the erased text ends before it.
+    it("reads nothing until RA, not even a foreign quote", () => {
+        expect(sentences(tree("a nt co [x ra a mo"))).toEqual(["Erased Invalid:nt co", "A Sentence"]);
+    });
+
+    it("is an error at the end of the root text", () => {
+        expect(read("a mi bdan").kind).toBe("error");
+    });
+
+    it("is kept in a quote closed by CAI, with a warning", () => {
+        const result = read("a mi ca ke bdan cai mo");
+        if (result.kind === "error") throw new Error(result.message);
+        expect(sentences(nested("a mi ca ke bdan cai mo"))).toEqual(["Gibberish:ke bdan"]);
+        expect(result.warnings.map(w => w.message).some(m => m.startsWith("Ungrammatical text in a quote"))).toBe(true);
+    });
+
+    it("needs a space before CAI", () => {
+        expect(sentences(nested("a mi ca bdan kecai mo"))).toEqual(["Gibberish:bdan kecai mo"]);
+    });
+
+    it("does not read a digit as a space", () => {
+        expect(sentences(nested("a mi ca nt1ra a mo"))).toEqual(["Gibberish:nt1ra a mo"]);
+    });
+
+    it("is kept in a parenthetical closed by DAI", () => {
+        expect(sentences(nested("a mi da ke bdan dai"))).toEqual(["Gibberish:ke bdan"]);
+    });
+
+    it("is closed by the CAI that fails", () => {
+        expect(sentences(nested("a mi ca a mi vi cai mo"))).toEqual(["Gibberish:a mi vi"]);
+        expect(sentences(nested("a mi ca a ke be cai mo"))).toEqual(["Gibberish:a ke be"]);
+    });
+
+    it("is erased by the RA that follows the word that fails", () => {
+        expect(sentences(nested("a mi ca a mi vi ra a mo cai"))).toEqual(["Erased Invalid:mi vi", "A Sentence"]);
+    });
+
+    it("starts at the sentence of a valid word that can neither continue a quote nor elide CAI", () => {
+        expect(sentences(nested("a mi ca a ke pi cai"))).toEqual(["Gibberish:a ke pi"]);
+        expect(sentences(nested("a mi ca a mo a ke pi cai"))).toEqual(["A Sentence", "Gibberish:a ke pi"]);
+        expect(sentences(nested("a mi ca vi mi cai"))).toEqual(["Gibberish:vi mi"]);
+        expect(sentences(nested("a mi ca ri ba cai"))).toEqual(["Gibberish:ri ba"]);
+    });
+
+    it("from a valid word is erased by RA with its whole sentence", () => {
+        expect(sentences(nested("a mi ca a ke pi ra a mo cai"))).toEqual(["Erased Invalid:ke pi", "A Sentence"]);
+    });
+
+    it("from a valid word gives the same warning as from an invalid word", () => {
+        for (const text of ["a mi ca a ke pi cai", "a mi ca a ke nt cai"]) {
+            const result = read(text);
+            if (result.kind === "error") throw new Error(`${text}: ${result.message}`);
+            expect(result.warnings.map(w => w.message).filter(m => m.startsWith("Ungrammatical text in a quote"))).toHaveLength(1);
+        }
+    });
+
+    it("from a valid word in a parenthetical", () => {
+        expect(sentences(nested("a mi da a ke pi dai"))).toEqual(["Gibberish:a ke pi"]);
+    });
+
+    it("ends a quote at the end of the text, eliding CAI", () => {
+        expect(sentences(nested("a mi ca a ke pi"))).toEqual(["Gibberish:a ke pi"]);
+        expect(sentences(nested("a mi ca vi mi"))).toEqual(["Gibberish:vi mi"]);
+    });
+
+    it("stays in its quote", () => {
+        expect(sentences(tree("a mi ca a ke pi cai a mo"))).toEqual(["A Sentence", "A Sentence"]);
+        expect(sentences(nested("a mi ca a mo ca a ke pi cai cai"))).toEqual(["A Sentence"]);
+    });
+
+    it("takes a word that would elide CAI after a quote that read nothing", () => {
+        expect(sentences(nested("mi vi ca fi mo"))).toEqual(["Gibberish:fi mo"]);
+        expect(read("a mi ca").kind).toBe("error");
+        expect(read("mi vi ca cai fi mo").kind).toBe("tree");
+    });
+
+    it("is not entered after a quote that read an erased sentence or flags", () => {
+        expect(sentences(nested("mi vi ca nt ra fi mo"))).toEqual(["Erased Invalid:nt"]);
+        expect(sentences(nested("mi vi ca ra fi mo"))).toEqual(["Erased Invalid:"]);
+        expect(nested("mi vi ca do fi mo").paragraphs).toBeNull();
+    });
+
+    it("names what the word comes after", () => {
+        const warning = text => {
+            const result = read(text);
+            if (result.kind === "error") throw new Error(`${text}: ${result.message}`);
+            return result.warnings.map(w => w.message).find(m => m.startsWith("Ungrammatical text"));
+        };
+        expect(warning("a mi ca vi mi cai")).toBe('Ungrammatical text in a quote: VI cannot come right after CA: a quote starts with a sentence, or is empty as "ca cai"');
+        expect(warning("a mi da vi mi dai")).toBe("Ungrammatical text in a parenthetical: VI cannot come right after DA: a parenthetical starts with a sentence");
+        expect(warning("a mi ca a ke pi cai")).toBe("Ungrammatical text in a quote: PI cannot continue the sentence or close the quote");
+        expect(warning("a mi da a ke pi dai")).toBe("Ungrammatical text in a parenthetical: PI cannot continue the sentence or close the parenthetical");
+        expect(warning("a mi ca do pi cai")).toBe("Ungrammatical text in a quote: PI cannot start a sentence or close the quote");
+        expect(warning("a mi ca a mi ra pi cai")).toBe("Ungrammatical text in a quote: PI cannot start a sentence or close the quote");
+        expect(warning("a mi ca po pi cai")).toBe("Ungrammatical text in a quote: PI cannot start a sentence or close the quote");
+    });
+
+    it("is not entered on a PA resume, which elides CAI", () => {
+        expect(read("a ca a mi pa ca a mi").kind).toBe("tree");
+    });
+});

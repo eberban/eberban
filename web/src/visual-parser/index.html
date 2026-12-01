@@ -26,6 +26,12 @@
 						<textarea id="input_textarea" rows="5"
 							placeholder='Type any eberban text here.'
 							style="width: 100%;" spellcheck="false"></textarea>         
+						<label for="parser_select">Parser</label>
+						<select id="parser_select">
+							<option value="peg">PEG</option>
+							<option value="reader">Incremental reader</option>
+						</select>
+						<pre id="reader_info" style="display: none;"></pre>
 					</fieldset>
 				</form>
 			</div>
@@ -81,6 +87,7 @@
       function (e) {
         parse();
       });
+	$('#parser_select').bind("change", function () { parse(); });
 </script>
 
 </html>

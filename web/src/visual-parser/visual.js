@@ -87,6 +87,7 @@
 
 import dictionary from '../../../dictionary/en.yaml';
 import * as parser from "../grammar/eberban.peggy.js";
+import { start } from "../reader/reader.ts";
 import { GrammarError } from "peggy";
 import { generateParticleInfo, parseBindPlaces, computeNumberInfo } from "../shared/particle-gloss.js";
 import { compoundDictKey, prefixedWordKey } from "./compound-key.js";
@@ -121,12 +122,60 @@ function annotationAttrs(node) {
 // Entry point
 // ============================================================
 
+// Reader states, each reading a longer prefix of the input. A new input resumes from the last
+// state whose text it starts with.
+let readerStates = [start()];
+
+/** Read the input with the incremental reader, as a PEG-like result, or throw a GrammarError. */
+function readInput(input) {
+    while (readerStates.length > 1 && !input.startsWith(readerStates[readerStates.length - 1].text)) readerStates.pop();
+    let state = readerStates[readerStates.length - 1];
+    const resumedAt = state.text.length;
+
+    const fedAt = performance.now();
+    for (const chunk of input.slice(resumedAt).match(/\s*\S+|\s+/g) ?? []) {
+        state = state.feed(chunk);
+        readerStates.push(state);
+    }
+    const endedAt = performance.now();
+    const result = state.end();
+    const doneAt = performance.now();
+
+    const status = state.status.kind === "gibberish"
+        ? `gibberish in ${state.status.context} text: ${state.status.message}`
+        : "reading";
+    $('#reader_info').text([
+        `status:  ${status}`,
+        `pending: ${JSON.stringify(state.pending)} (decided up to ${state.decided})`,
+        `feed:    ${(endedAt - fedAt).toFixed(2)} ms (${input.length - resumedAt} chars from ${resumedAt})`,
+        `end:     ${(doneAt - endedAt).toFixed(2)} ms`,
+    ].join("\n"));
+
+    const warnings = result.warnings.map(w => ({ message: w.message, location: spanLocation(input, w.span) }));
+    if (result.kind === "error") throw new GrammarError(result.message, spanLocation(input, result.span));
+    return warnings.length > 0 ? { ...result.tree, warnings } : result.tree;
+}
+
+/** A peggy location for a span of offsets in the input. */
+function spanLocation(input, [start, end]) {
+    const at = offset => {
+        const before = input.slice(0, offset);
+        const lineStart = before.lastIndexOf("\n") + 1;
+        return { offset, line: before.split("\n").length, column: offset - lineStart + 1 };
+    };
+    return { source: "form", start: at(start), end: at(end) };
+}
+
 export function parse() {
     const input = $('#input_textarea').val();
     $('#result-row').slideDown();
+    const useReader = $('#parser_select').val() === "reader";
+    $('#reader_info').toggle(useReader);
 
     try {
-        const result = parser.parse(input, { grammarSource: "form" });
+        const parsedAt = performance.now();
+        const result = useReader ? readInput(input) : parser.parse(input, { grammarSource: "form" });
+        $('#time-label').text(`${useReader ? "reader" : "PEG"}: ${(performance.now() - parsedAt).toFixed(2)} ms`);
         $('#parse-result-raw').html(`<pre>${JSON.stringify(result, null, 4)}</pre>`);
         $('#parse-result-tree').html(renderTree(result));
         setupTreeToggles();
@@ -207,6 +256,11 @@ function renderSentence(sentence) {
             + `<div class="vbox-erased-sentence">${invalidBox}</div>`
             + raBox
             + `</div>`;
+    }
+
+    // Ungrammatical text kept in a quote or parenthetical (reader only)
+    if (sentence.kind === "Gibberish") {
+        return `<div class="vbox-sentence">${wordBox({ family: "INVALID", word: sentence.content }, "vbox-sentence-bg")}</div>`;
     }
 
     // Erased valid sentence (RA on grammatical sentence)
@@ -806,7 +860,7 @@ function renderNumber(verb, extra, depthStyle) {
     if (val.end) parts.push(val.end);
 
     let partsHtml = parts.map(p => {
-        let w = p.word || p.symbol || "?";
+        let w = p.symbol || p.word || "?";
         let isJ = p.family === "JI" || p.family === "JO" || p.family === "JA" || p.family === "JE" || p.family === "JU";
         let delimClass = isJ ? " vbox-quote-delim" : "";
         let elided = p.elided ? " vbox-elided" : "";
@@ -1011,7 +1065,7 @@ function formatNumber(value) {
 }
 
 function fmtDigits(digits) {
-    return digits ? digits.map(d => d.word || d.symbol || "?").join(" ") : "";
+    return digits ? digits.map(d => d.symbol || d.word || "?").join(" ") : "";
 }
 
 function lookupGloss(word) {
@@ -1039,7 +1093,7 @@ function lookupSpelling(unit) {
 
 function getWordColor(node) {
     let f = node?.family;
-    if (f === "VE" || f === "VEI" || f === "FI") return "vbox-bind";
+    if (f === "VI" || f === "VEI" || f === "FI") return "vbox-bind";
     if (f === "ZI" || f === "BI" || f === "BO") return "vbox-zi";
     if (f === "SI") return "vbox-si";
     if (f === "A" || f === "O" || f === "NI" || f === "NU" || f === "PO") return "vbox-sentence-bg";

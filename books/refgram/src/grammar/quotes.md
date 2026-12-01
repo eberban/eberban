@@ -49,6 +49,17 @@ __ceu__ is another member of __CE__ that spells the sounds of a quote.
 __ca__ (__CA__ family) allows quoting any grammatically correct Eberban text,
 and is terminated by __cai__ (__CAI__). The text can itself contain inner __ca__
 quotes as __cai__ will match its opening __ca__. The quoted text may be empty (__ca cai__).
+
+__cai__ can be omitted at the end of the text, or before a word continuing a construct the quote
+is part of: __FI__, __VEI__, __PEI__, __BU__, __PA__ or __DAI__. It can only be omitted once the
+quote contains something: an empty quote must be written __ca cai__. Omitting a __cai__ that is not
+at the end of the text is discouraged when the quote contains several sentences, as where the quote
+ends can easily get confusing.
+
+If the quoted text is not grammatical, the quote still ends at the next __cai__ preceded by a space
+or pause (a __cai__ written without a space before it, as in __kecai__ ("ke cai" without space), does not end it). The ungrammatical part, from the start of the
+sentence where the text stopped being grammatical, is kept as is, and a __ra__ inside it erases it.
+
 The quote acts as a predicate
 with meaning `[E:tca ecaskan] is text [text].` (__ecaskan__ being the predicate
 word for a grammatically correct Eberban quote, while __skan__ is the word for a

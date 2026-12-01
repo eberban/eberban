@@ -7,9 +7,11 @@
 //   node src/cli/eberban.js lint                   dictionary findings, one per line, exit 1 if any
 //   node src/cli/eberban.js formula "<text>"       logical transcription in the refgram notation
 //
-// Run from the web/ directory.
+// `--reader` before the command parses with the incremental reader instead of the PEG; `lint`
+// always uses the PEG. Run from the web/ directory.
 
-import * as parser from "../grammar/eberban.peggy.js";
+import * as peg from "../grammar/eberban.peggy.js";
+import { parse as readerParse } from "../reader/parse.ts";
 import { loadDictionary } from "../grammar/dictionary-file.js";
 import { shapeText } from "../shared/shape.js";
 import { compoundDictKey, prefixedWordKey } from "../visual-parser/compound-key.js";
@@ -19,9 +21,13 @@ import { lowerText } from "../semantics/lower.ts";
 import { printProgram } from "../semantics/print.ts";
 
 function usage() {
-    console.error("usage: eberban parse [--json] <text> | eberban word <word> | eberban lint | eberban formula [--all-defaults] <text>");
+    console.error("usage: eberban [--reader] (parse [--json] <text> | word <word> | lint | formula [--all-defaults] <text>)");
     process.exit(2);
 }
+
+const args = process.argv.slice(2);
+const useReader = args[0] === "--reader";
+const parser = useReader ? { parse: readerParse } : peg;
 
 function parseOrExit(text) {
     try {
@@ -109,7 +115,7 @@ function commandWord(args) {
 }
 
 function commandLint() {
-    const findings = lintDictionary(loadDictionary(), parser);
+    const findings = lintDictionary(loadDictionary(), peg);
     for (const f of findings) console.log(`${f.key}\t${f.rule}\t${f.message}`);
     process.exit(findings.length === 0 ? 0 : 1);
 }
@@ -123,7 +129,7 @@ function commandFormula(args) {
     for (const reason of program.unsupported) console.log(`unsupported: ${reason}`);
 }
 
-const [command, ...rest] = process.argv.slice(2);
+const [command, ...rest] = useReader ? args.slice(1) : args;
 if (command === "parse") commandParse(rest);
 else if (command === "word") commandWord(rest);
 else if (command === "lint") commandLint();

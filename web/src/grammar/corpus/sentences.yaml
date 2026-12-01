@@ -103,6 +103,20 @@
   shape: "a: mi-E > jvin-E ra"
   note: erasing the last sentence
 
+- text: "a mi cai ra a mo"
+  shape: "a: mi-E | ~ra | a: mo-E"
+  reader:
+    shape: "~ra | a: mo-E"
+  note: the reader's RA erases the whole current sentence; the PEG splits it at CAI, which may follow a finished sentence
+
+- text: "a mi pa mi ra a ke"
+  shape: "a: mi-E ^pa mi-E ra | a: ke-E"
+  note: the erased sentence keeps the PA resume read last
+
+- text: "po de mi ra a mo"
+  shape: "po: ~ra | a: mo-E"
+  note: RA right after the postfixes of PO keeps them on PO
+
 - text: "a mi pe buri meon ri bure meon"
   shape: "a: mi-E > pe({buri=A > meon-E ri} bure-A > meon-E)-A"
   note: ri erases the current chain inside the bracket

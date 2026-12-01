@@ -63,6 +63,8 @@ class Shaper {
             }
             case "Erased Invalid":
                 return `~${s.eraser}`;
+            case "Gibberish":
+                return `~{${s.content}}`;
             default:
                 return unknown(s);
         }
@@ -171,7 +173,7 @@ class Shaper {
             case "FFVariable":
                 return `i(${v.content})`;
             case "TI":
-                return v.word ?? v.symbol;
+                return v.symbol ?? v.word;
             default:
                 if (v.word != null) return v.word;
                 return unknown(v);
