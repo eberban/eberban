@@ -8,7 +8,8 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
 - mia: "i'd like to avoid breaking up stuff outside of the PEG grammar, or replacing it. PEG
   grammar required a lot of work and it is non trivial to make changes to it". The grammar stays
   as is; tools consume the tree it defines. The incremental reader (item 7) is a second parser
-  building the same tree, checked against the PEG.
+  building the same tree, checked against the PEG. mia, 2026-12-01, paraphrased: once the reader
+  is finished, the PEG is removed entirely; until then, PEG bugs are not fixed.
 - mia, on `.ai/`: "i prefered to use that to not be opinionated on which AI to use". No
   vendor-specific directories in the repository.
 - New tooling in TypeScript inside `web/` so it imports the parser directly (assumption stated to
@@ -102,6 +103,16 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      (`mi` may become `mia`); `end()` reads as if the text ended there.
    - Wired into the CLI (`--reader`), the visual parser (parser selector, status and timings),
      and the parse corpus. `node src/reader/fuzz.mjs` lists divergences on random texts.
+   - Intended as is, not PEG artifacts to simplify away (mia, 2026-12-01):
+     - The tree shape, elided particle nodes included. mia, paraphrased: the tree was designed by
+       hand to be readable, much better than the PEG's raw output, and other tools consume it;
+       nodes showing elided particles are wanted.
+     - After a sentence erased by RA, the next sentence writes its A/O/NI. mia, paraphrased: this
+       is required for speakers, otherwise it is not clear that a new sentence starts.
+     - The grammar features the reader handles with held or given back tokens: KI/GI/BA held
+       until BE, BI given back when it negates neither a step nor a bind, PA resuming up the
+       chains. mia, paraphrased: the grammar itself does not change without a good reason, and
+       these features are all intended.
    - Open: digits in gibberish; a completion query (what may come next), usages to define
      first.
 
