@@ -13,9 +13,6 @@ import type { Node, Token, WordNode, WordToken } from "../tokens.ts";
 const ELIDED_CAI_WARNING = "Non text-final CAI is discouraged to be elided when quote contains multiple sentences "
     + "as the scope of the scope can easily get confusing.";
 
-// Particles that end a quoted text when CAI is elided: they continue a construct the quote is in.
-const ELIDES_CAI = ["FI", "VEI", "PEI", "BU", "PA", "DAI"];
-
 // The frame reading the quote this token starts, if it starts one.
 export function quoteFrame(token: WordToken): Reading | undefined {
     if (isWord(token, "CA")) return new GrammaticalQuoteFrame();
@@ -40,14 +37,9 @@ export class GrammaticalQuoteFrame extends Frame<GrammaticalQuoteFrame> {
         if (this.end !== undefined) return refuse();
         if (isWord(token, "CAI")) return this.consume({ end: particleNode(token) });
 
-        // CAI is elided, with the same rules whether the quoted text is empty or not. A quote at
-        // the very end of the text that read nothing is an empty text.
-        if (token.kind === "end") return refuse(undefined, isEmptyText(this.text) ? this.with({ text: {} }) : undefined);
-        if (token.kind !== "word" || !ELIDES_CAI.includes(token.family)) {
-            const name = token.kind === "word" ? token.family : token.kind === "chain-eraser" ? "RI" : token.kind;
-            const after = isEmptyText(this.text) ? "start a quoted text" : "follow a sentence";
-            return fail(`${name} cannot ${after}; close the quote with CAI before it`, token.span);
-        }
+        // CAI is elided: the quoted text gives back only the end of the text and, when it read
+        // something, the tokens in ELIDES_CAI. An empty quote is written `ca cai`.
+        if (token.kind === "end") return isEmptyText(this.text) ? fail("Unclosed quote (missing cai)", this.start.span) : refuse();
         const warnings = hasSeveralSentences(this.text) ? [{ message: ELIDED_CAI_WARNING, span: token.span }] : undefined;
         return refuse(undefined, undefined, warnings);
     }

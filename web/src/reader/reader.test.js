@@ -25,8 +25,25 @@ function hasGibberish(node) {
     return node.kind === "Gibberish" || Object.values(node).some(hasGibberish);
 }
 
+// A sentence list where invalid text erased without a starter follows a sentence kept: the PEG
+// ends the sentence where the invalid text starts.
+function splitsErasure(node) {
+    if (Array.isArray(node)) return node.some(splitsErasure);
+    if (typeof node !== "object" || node === null) return false;
+    if (Array.isArray(node.sentences)) {
+        const split = node.sentences.some((s, i) => {
+            const before = node.sentences[i - 1];
+            return s?.kind === "Erased Invalid" && s.starter === null && before !== undefined && !("eraser" in before);
+        });
+        if (split) return true;
+    }
+    return Object.values(node).some(splitsErasure);
+}
+
 const RI_METADATA = "Metadata (DI) cannot be attached to RI";
-const EMPTY_QUOTE_NOT_CLOSED = "cannot start a quoted text; close the quote with CAI before it";
+const EMPTY_QUOTE_NOT_CLOSED = /^Ungrammatical text in a quote: \w+ cannot come right after CA:/;
+const UNCLOSED_EMPTY_QUOTE = "Unclosed quote (missing cai)";
+const ERASED_NEEDS_STARTER = "After erasing a sentence with RA, the following sentence starter cannot be elided";
 
 function compare(text) {
     const peg = pegResult(text);
@@ -36,11 +53,17 @@ function compare(text) {
         if (result.kind === "tree" && hasGibberish(result.tree)) return;
         // Metadata before RI stays on the erased chain, with a warning.
         if (result.kind === "tree" && result.warnings.some(w => w.message === RI_METADATA)) return;
+        // CAI, written or elided, may follow an erased sentence.
+        if (result.kind === "tree" && peg.error.startsWith(ERASED_NEEDS_STARTER)) return;
         expect(result.kind, `PEG fails with: ${peg.error}`).toBe("error");
         return;
     }
-    // An empty quote elides CAI only before the same words as a quote with sentences.
-    if (result.kind === "error" && result.message.includes(EMPTY_QUOTE_NOT_CLOSED)) return;
+    // An empty quote is written `ca cai`: the PEG elides CAI after `ca` before any word or at the
+    // end of the text; the reader keeps the rest as gibberish, or fails at the end of the text.
+    if (result.kind === "tree" && result.warnings.some(w => EMPTY_QUOTE_NOT_CLOSED.test(w.message))) return;
+    if (result.kind === "error" && result.message === UNCLOSED_EMPTY_QUOTE) return;
+    // RA erases the whole current sentence.
+    if (result.kind === "tree" && splitsErasure(peg.tree)) return;
     expect(result.kind === "error" ? result.message : undefined, "no error").toBeUndefined();
     expect(result.tree).toEqual(peg.tree);
     expect(syntaxWarnings(result.warnings)).toEqual(peg.warnings);

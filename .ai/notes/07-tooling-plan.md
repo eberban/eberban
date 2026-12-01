@@ -64,16 +64,40 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
    family and vowel-scale patterns + nearest existing forms), `dict add` writing the entry and
    its id. Design guidelines: [09-vocabulary-design.md](09-vocabulary-design.md).
 7. **Incremental reader** (implemented). TypeScript under `web/src/reader/`: reads word by word
-   with a stack of frames, no lookahead and no backtracking, and builds the same tree as the
-   PEG. Error messages may differ. Decisions with mia, 2026-11-30:
-   - Words are read independently of syntax (`a mi vatsla` reads `vatsla`, not `va tsla`).
-   - Grammatical quotes (`ca`, `da`) keep text they cannot read as a `Gibberish` node, with a
-     warning, until `ra` or a spaced `cai`/`dai`. The one deliberate difference in tree shape.
-   - RA erases the whole current sentence of the innermost open text, never past a quote
-     boundary; `ra ra` erases one sentence; `ra` with nothing to erase does nothing.
-   - An empty `ca` quote elides CAI by the same rules as one with sentences: `ca vi mi` is
-     invalid.
-   - DI before RI stays on the erased chain node, with a warning.
+   with a stack of frames, no lookahead and no backtracking. mia, paraphrased: the reader aims
+   to be a much simpler parser that fixes the problems caused by the PEG's complexity. It builds
+   the same tree as the PEG except where a decision below says otherwise; the parse corpus and
+   the fuzz compare both to catch regressions, and where they diverge, the decisions here are
+   the reference, not the PEG. Error messages may differ (more precise is welcome). Decisions
+   with mia, 2026-11-30 and 2026-12-01, each with why it departs from the PEG:
+   - Words are read independently of syntax (`a mi vatsla` reads `vatsla`). Why: the PEG's
+     segmentation depends on the syntax around a word, and read `va tsla` there.
+   - RA erases the whole current sentence of the innermost open text, never past a quote or
+     parenthetical boundary; `ra ra` erases one sentence; `ra` with nothing to erase does
+     nothing. This holds even when the sentence read to its end before the junk (`a mi cai ra`
+     erases `mi cai`). Why: the PEG ends a sentence wherever the next word may follow a finished
+     sentence (`cai`, `vei`, `fi`...), and RA then erases only the junk after it. mia: that split
+     was problematic; the PEG needs the rule to avoid misparsing some passages, the reader, with
+     no backtracking, does not.
+   - Grammatical quotes (`ca`, `da`) keep the text they cannot read as a `Gibberish` node, with
+     a warning, from the start of the current sentence until `ra` or a spaced `cai`/`dai`; the
+     text around reads on. Any word that can neither continue the quoted text nor close the
+     quote turns to gibberish, valid word or not: `ca a ke pi cai` and `ca a ke nt cai` both give
+     `~{a ke ...}`. Why the same for both: they are the same kind of error, words that do not
+     form a valid text. In the root text, gibberish without `ra` is an error. The PEG fails on
+     the whole text instead. Why a warning: the reader's result has no error local to a part of
+     the text, and an error in a quote must not leak out of it; a quote may cite invalid text,
+     or text its author believes valid.
+   - The only empty quote is `ca cai`: CAI is elided (at the end of the text, or before
+     FI/VEI/PEI/BU/PA/DAI) only once the quote read something, whatever it is: a sentence, an
+     erased sentence, gibberish, or language flags. After a bare `ca`, any word is gibberish in
+     the quote (`ca vi mi`, `ca fi mo`), and `ca` at the end of the text is an unclosed quote.
+     The PEG elides CAI right after `ca`, before any word, and reads `vi mi` outside an empty
+     quote. Why: an elidable CAI exists to simplify using quotes inside other structures;
+     shortening `ca cai` for an empty quote brings nothing and is not intuitive.
+   - DI before RI stays on the erased chain node, with a warning. The PEG moves it onto the
+     word after RI. Why: it is written before the eraser, so RI erases it with the chain;
+     moved onto the next word, it would escape the erasure.
    - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
      (`mi` may become `mia`); `end()` reads as if the text ended there.
    - Wired into the CLI (`--reader`), the visual parser (parser selector, status and timings),

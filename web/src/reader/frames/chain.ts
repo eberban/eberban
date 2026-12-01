@@ -224,6 +224,7 @@ export class ChainFrame extends Frame<ChainFrame> {
     }
 
     close(): Node {
+        if (this.resume !== undefined) return (this.placed(this.resume) ?? fail("PA resumes no step of this chain", this.at)).close();
         if (this.phase === "bindStart") return fail(`${this.lastBind()?.start.family === "FI" ? "FI" : "VI"} must be followed by a chain`, this.at);
         if (this.phase === "resumeStart") return fail("PA must be followed by a verb, for which it'll resume bindings to the latest instance up the chains", this.at);
         if (this.entries.length === 0 || this.negations.length > 0) return fail("A chain must contain at least one (non erased) verb", this.at);

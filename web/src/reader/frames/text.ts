@@ -31,7 +31,11 @@ export interface OpenSentence {
     restStart: number;
 }
 
-const ERASED_NEEDS_STARTER = "After erasing a sentence with RA, the following sentence starter cannot be elided (prefix the sentence with A/O/NI)";
+// Particles that end a quoted text when CAI is elided: they continue a construct the quote is in.
+// A PA resume elides it too.
+export const ELIDES_CAI = ["FI", "VEI", "PEI", "BU", "PA", "DAI"];
+
+const ERASED_NEEDS_STARTER ="After erasing a sentence with RA, the following sentence starter cannot be elided (prefix the sentence with A/O/NI)";
 
 export class TextFrame extends Frame<TextFrame> {
     readonly context: TextContext;
@@ -69,7 +73,26 @@ export class TextFrame extends Frame<TextFrame> {
                 : { start, starter: null, restStart: start };
             return this.push(new SentenceFrame(), { awaiting: "sentence", open, afterErasure: false });
         }
-        return refuse();
+        return this.context === "root" ? refuse() : this.leaving(token);
+    }
+
+    // A quote or parenthetical text gives back only the tokens that can close it. Any other token
+    // fails inside the text, which keeps it as gibberish. A quoted text that read nothing cannot
+    // elide CAI: an empty quote is written `ca cai`.
+    private leaving(token: Token): Step {
+        if (token.kind === "end" || isWord(token, this.context === "quote" ? "CAI" : "DAI")) return refuse();
+        const empty = this.flags.length === 0 && this.paragraphs.length === 0;
+        if (this.context === "quote" && !empty && (isWord(token, ...ELIDES_CAI) || token.kind === "resume")) return refuse();
+        // The VI family is tagged VE in trees.
+        const name = token.kind === "word" ? (token.family === "VE" ? "VI" : token.family) : token.kind === "chain-eraser" ? "RI" : token.kind === "resume" ? "PA" : token.kind;
+        const closing = this.context === "quote" ? "the quote" : "the parenthetical";
+        if (empty) {
+            const rule = this.context === "quote" ? `CA: a quote starts with a sentence, or is empty as "ca cai"` : "DA: a parenthetical starts with a sentence";
+            return fail(`${name} cannot come right after ${rule}`, token.span);
+        }
+        const previous = last(last(this.paragraphs)?.sentences ?? []);
+        if (previous !== undefined && !("eraser" in previous)) return fail(`${name} cannot continue the sentence or close ${closing}`, token.span);
+        return fail(`${name} cannot start a sentence or close ${closing}`, token.span);
     }
 
     childDone(node: Node): Reading {

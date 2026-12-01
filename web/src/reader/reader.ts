@@ -263,15 +263,28 @@ class Reader {
 
     // Offer a token, turning to gibberish when it fits nowhere. The gibberish belongs to the
     // innermost text still open when the token failed: the token may have closed texts before
-    // failing. A token left over by the root text fails in the root text.
+    // failing. It starts at the sentence being read before the token, even if the token closed
+    // it. A token left over by the root text fails in the root text.
     private offerOrGibberish(token: Token, from: number, onError: Reading[] = this.stack): void {
         try {
             this.offer(token);
         } catch (e) {
             if (!(e instanceof ReadError)) throw e;
-            const open = e instanceof FrameError ? e.frames : onError.slice(0, 1);
-            this.enterGibberish(open.some(f => f instanceof TextFrame) ? open : onError, e, from);
+            this.enterGibberish(this.failedIn(e, onError), e, from);
         }
+    }
+
+    // The stack down to the text a failed token belongs to.
+    private failedIn(error: ReadError, before: Reading[]): Reading[] {
+        if (!(error instanceof FrameError)) return before.slice(0, 1);
+        if (!error.frames.some(f => f instanceof TextFrame)) return before;
+        const index = innermostText(error.frames);
+        const text = error.frames[index];
+        const reading = before[index];
+        if (text instanceof TextFrame && text.open === undefined && reading instanceof TextFrame && reading.open !== undefined) {
+            return before.slice(0, index + 1);
+        }
+        return error.frames;
     }
 
     // # RA
@@ -290,7 +303,11 @@ class Reader {
                 if (!(e instanceof ReadError)) throw e;
             }
         }
-        const erased = closed !== undefined ? closed.erasedLast(eraser) : text.erasedInvalid(this.raw(text.open?.restStart ?? restEnd, restEnd), eraser);
+        // Without an open sentence, the frames closed are a paragraph's postfixes, kept on its PO.
+        let erased: TextFrame;
+        if (closed === undefined) erased = text.erasedInvalid(this.raw(text.open?.restStart ?? restEnd, restEnd), eraser);
+        else if (text.open !== undefined) erased = closed.erasedLast(eraser);
+        else erased = closed.erasedInvalid("", eraser);
         this.stack = [...this.stack.slice(0, index), erased];
     }
 
@@ -311,12 +328,13 @@ class Reader {
         this.pos = from;
     }
 
-    // Skip chunks up to the one ending the gibberish. When the rest cannot be decided yet, the
-    // reading resumes from the end of the last chunk skipped.
+    // Skip chunks up to the one ending the gibberish, starting with the chunk of the unit that
+    // failed. When the rest cannot be decided yet, the reading resumes from the end of the last
+    // chunk skipped.
     private skipGibberish(gibberish: Gibberish): "pending" | undefined {
         const src = new Source(this.text, this.final);
         const closer = CLOSERS[this.textAt(gibberish.text).context];
-        for (let p = chunkEnd(src, this.pos); ;) {
+        for (let p = this.pos; ;) {
             let start = p;
             while (src.isSpaceChar(start)) start++;
             if (src.atEnd(start)) {
@@ -325,7 +343,7 @@ class Reader {
                 return;
             }
 
-            if (start > p) {
+            if (start > 0 && src.isSpaceChar(start - 1)) {
                 const unit = readUnit(this.text, p, this.final);
                 if (unit.kind === "pending") return this.pendingAt(p);
                 if (unit.kind === "unit" && unit.unit.kind === "sentence-eraser") {
