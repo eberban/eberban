@@ -1093,7 +1093,7 @@ function lookupSpelling(unit) {
 
 function getWordColor(node) {
     let f = node?.family;
-    if (f === "VE" || f === "VEI" || f === "FI") return "vbox-bind";
+    if (f === "VI" || f === "VEI" || f === "FI") return "vbox-bind";
     if (f === "ZI" || f === "BI" || f === "BO") return "vbox-zi";
     if (f === "SI") return "vbox-si";
     if (f === "A" || f === "O" || f === "NI" || f === "NU" || f === "PO") return "vbox-sentence-bg";

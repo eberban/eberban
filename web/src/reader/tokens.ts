@@ -52,7 +52,7 @@ export function particleToken(node: WordNode): WordToken {
 }
 
 // Families whose particle may carry metadata written before it. NI reads it and drops it.
-const TAKES_PRE = new Set(["A", "O", "NI", "BI", "BA", "BO", "BU", "SI", "ZI", "FI", "VE", "MI", "PE", "PO", "CI", "CE", "CEI", "CA", "CAI", "CO", "COI"]);
+const TAKES_PRE = new Set(["A", "O", "NI", "BI", "BA", "BO", "BU", "SI", "ZI", "FI", "VI", "MI", "PE", "PO", "CI", "CE", "CEI", "CA", "CAI", "CO", "COI"]);
 
 // The particle node of a token, with its metadata. Throws when the family takes none.
 export function particleNode(token: WordToken): WordNode {
@@ -68,14 +68,14 @@ export class MisplacedMetadata extends ReadError {
 }
 
 // Families whose particle may carry interjections and parentheticals written after it.
-export const TAKES_POST = new Set(["A", "O", "BI", "FI", "VE", "PE", "PO"]);
+export const TAKES_POST = new Set(["A", "O", "BI", "FI", "VI", "PE", "PO"]);
 
 // Particles whose family depends on their exact form.
 const EXACT_FAMILIES: Record<string, string> = { pei: "PEI", vei: "VEI", dai: "DAI", cei: "CEI", cai: "CAI", coi: "COI" };
 // Families named by consonant and first vowel.
 const VOWEL_FAMILIES = "pbdcj";
-// Families named by consonant alone. The VI family is named VE in the tree.
-const CONSONANT_FAMILIES: Record<string, string> = { m: "MI", f: "FI", v: "VE", t: "TI", s: "SI", z: "ZI", k: "KI", g: "GI" };
+// Families named by consonant alone.
+const CONSONANT_FAMILIES: Record<string, string> = { m: "MI", f: "FI", v: "VI", t: "TI", s: "SI", z: "ZI", k: "KI", g: "GI" };
 
 export function particleFamily(word: string): string {
     const exact = EXACT_FAMILIES[word];

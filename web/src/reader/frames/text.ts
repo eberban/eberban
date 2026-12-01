@@ -83,8 +83,7 @@ export class TextFrame extends Frame<TextFrame> {
         if (token.kind === "end" || isWord(token, this.context === "quote" ? "CAI" : "DAI")) return refuse();
         const empty = this.flags.length === 0 && this.paragraphs.length === 0;
         if (this.context === "quote" && !empty && (isWord(token, ...ELIDES_CAI) || token.kind === "resume")) return refuse();
-        // The VI family is tagged VE in trees.
-        const name = token.kind === "word" ? (token.family === "VE" ? "VI" : token.family) : token.kind === "chain-eraser" ? "RI" : token.kind === "resume" ? "PA" : token.kind;
+        const name = token.kind === "word" ? token.family :token.kind === "chain-eraser" ? "RI" : token.kind === "resume" ? "PA" : token.kind;
         const closing = this.context === "quote" ? "the quote" : "the parenthetical";
         if (empty) {
             const rule = this.context === "quote" ? `CA: a quote starts with a sentence, or is empty as "ca cai"` : "DA: a parenthetical starts with a sentence";

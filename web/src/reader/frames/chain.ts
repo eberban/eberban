@@ -124,7 +124,7 @@ export class ChainFrame extends Frame<ChainFrame> {
     }
 
     private acceptAfterStep(token: Token): Step {
-        if (isWord(token, "VE")) return this.consume({ entries: this.withGroup(token), phase: "bindStart" });
+        if (isWord(token, "VI")) return this.consume({ entries: this.withGroup(token), phase: "bindStart" });
         if (isWord(token, "BI")) return this.consume({ negations: [particleNode(token)], phase: "negated", negatedAfter: "afterStep" });
         if (isWord(token, "PA") && !this.single) return this.consume({ resumeStart: particleNode(token), phase: "resumeStart" });
         if (token.kind === "chain-eraser" && !this.single) return { kind: "consume", frame: this.erasedChain(token.pre) };
@@ -141,7 +141,7 @@ export class ChainFrame extends Frame<ChainFrame> {
         const postfix = postfixFrame(token);
         if (postfix !== undefined) return this.push(postfix, { postOf: { phase: "negated", target: "negation" }, phase: "post" });
         if (negation !== undefined && more.length === 0) {
-            if (isWord(token, "VE")) return this.consume({ entries: this.withGroup(token, negation), negations: [], phase: "bindStart" });
+            if (isWord(token, "VI")) return this.consume({ entries: this.withGroup(token, negation), negations: [], phase: "bindStart" });
             if (isWord(token, "FI") && after === "afterBind") return this.consume({ entries: this.withBind(token, negation), negations: [], phase: "bindStart" });
         }
         if (this.startsStep(token) && !this.single) return this.push(new VerbFrame({ post: true }), { phase: "verb" });
