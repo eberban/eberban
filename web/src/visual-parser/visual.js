@@ -860,7 +860,7 @@ function renderNumber(verb, extra, depthStyle) {
     if (val.end) parts.push(val.end);
 
     let partsHtml = parts.map(p => {
-        let w = p.word || p.symbol || "?";
+        let w = p.symbol || p.word || "?";
         let isJ = p.family === "JI" || p.family === "JO" || p.family === "JA" || p.family === "JE" || p.family === "JU";
         let delimClass = isJ ? " vbox-quote-delim" : "";
         let elided = p.elided ? " vbox-elided" : "";
@@ -1065,7 +1065,7 @@ function formatNumber(value) {
 }
 
 function fmtDigits(digits) {
-    return digits ? digits.map(d => d.word || d.symbol || "?").join(" ") : "";
+    return digits ? digits.map(d => d.symbol || d.word || "?").join(" ") : "";
 }
 
 function lookupGloss(word) {

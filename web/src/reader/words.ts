@@ -39,8 +39,10 @@ export interface Freeform {
     span: Span;
 }
 
+// A digit reads as its TI word; `symbol` keeps how it is written.
 export interface Digit {
     family: "TI";
+    word: string;
     symbol: string;
     span: Span;
 }
@@ -277,7 +279,8 @@ class WordReader {
         while (this.src.char(p) === " ") p++;
         const next = this.src.char(p);
         if (defined(next) && "/+*".includes(next)) this.warn(MATH_SYMBOLS, end, end);
-        return { value: { family: "TI", symbol, span: [start, start + 1] }, end };
+        const word = DIGIT_WORDS[symbol] ?? this.fail(`No TI word for digit ${JSON.stringify(symbol)}`, start, start + 1);
+        return { value: { family: "TI", word, symbol, span: [start, start + 1] }, end };
     }
 
     private rootWord(pos: number): Read<NativeWord> | undefined {
@@ -864,6 +867,10 @@ class WordReader {
         return result;
     }
 }
+
+export const DIGIT_WORDS: Readonly<Record<string, string>> = {
+    "0": "ti", "1": "te", "2": "ta", "3": "to", "4": "tu", "5": "tie", "6": "tia", "7": "tio", "8": "tiu", "9": "tei",
+};
 
 const MINUS_SIGN = `Eberban doesn't support minus sign symbol and this is considered an hyphen, which is not allowed here.
 Use particle "joi" to make a number negative, or use appropriate verb to perform substraction.`;

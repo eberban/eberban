@@ -360,8 +360,8 @@ function bindNode(bind: Bind): Node {
     return defined(bind.negation) ? { wide_negation: bind.negation, ...node } : node;
 }
 
-// Equality ignoring source spans.
+// Equality ignoring source spans and how digits are written: a digit equals its TI word.
 function sameStructure(a: unknown, b: unknown): boolean {
-    const noSpan = (key: string, value: unknown) => (key === "span" ? undefined : value);
+    const noSpan = (key: string, value: unknown) => (key === "span" || key === "symbol" ? undefined : value);
     return JSON.stringify(a, noSpan) === JSON.stringify(b, noSpan);
 }

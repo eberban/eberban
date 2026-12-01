@@ -483,6 +483,6 @@ function chunkEnd(src: Source, pos: number): number {
 function unmatched(token: Token): string {
     if (token.kind === "resume") return UNMATCHED_RESUME;
     if (token.kind !== "word") return `Unexpected ${token.kind}`;
-    const written = String(token.node.word ?? token.node.symbol ?? "");
+    const written = String(token.node.symbol ?? token.node.word ?? "");
     return UNMATCHED[token.family] ?? `Unexpected ${token.family} "${written}"`;
 }

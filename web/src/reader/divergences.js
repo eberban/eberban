@@ -55,6 +55,22 @@ function negatesBind(node) {
     return Object.values(node).some(negatesBind);
 }
 
+// The tree with the TI word of each digit removed, as the PEG builds it.
+function withoutDigitWords(node) {
+    if (Array.isArray(node)) return node.map(withoutDigitWords);
+    if (typeof node !== "object" || node === null) return node;
+    const entries = Object.entries(node).filter(([key]) => !(key === "word" && "symbol" in node));
+    return Object.fromEntries(entries.map(([key, value]) => [key, withoutDigitWords(value)]));
+}
+
+function sortedJson(node) {
+    return JSON.stringify(node, (_, value) =>
+        typeof value === "object" && value !== null && !Array.isArray(value)
+            ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]]))
+            : value);
+}
+
+const UNMATCHED_RESUME = "Failed to resume binding";
 const NO_VERB = "A chain must contain at least one (non erased) verb";
 const RI_METADATA = "Metadata (DI) cannot be attached to RI";
 const EMPTY_QUOTE_NOT_CLOSED = /^Ungrammatical text in a quote: \w+ cannot come right after CA:/;
@@ -80,6 +96,7 @@ export function decidedDivergence(text, peg, result) {
         if (peg.error.startsWith(ERASED_NEEDS_STARTER)) return "CAI, written or elided, may follow an erased sentence";
         if (UNMATCHED_CLOSER.test(peg.error) && /\bra\b/.test(text)) return "RA erases a word that fits nowhere";
         if (peg.error.startsWith(NO_VERB) && negatesBind(result.tree)) return "the PEG reads BI before FI as negating a step";
+        if (peg.error.startsWith(UNMATCHED_RESUME) && /[0-9]/.test(text)) return "PA resumes a digit with its TI word";
         return undefined;
     }
     if (result.kind === "tree" && postsTwice(peg.tree)) return "the PEG posts an interjection twice";
@@ -89,5 +106,8 @@ export function decidedDivergence(text, peg, result) {
     if (result.kind === "tree" && splitsErasure(peg.tree)) return "RA erases the whole current sentence";
     if (result.kind === "error" && result.message === UNCLOSED_SPELLING && /\bra\b/.test(text)) return "RA is a syllable in a spelling quote";
     if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && /\bra\b/.test(text)) return "RA in a parenthetical erases inside it only";
+    if (result.kind === "tree" && /[0-9]/.test(text) && sortedJson(withoutDigitWords(result.tree)) === sortedJson(peg.tree)) {
+        return "a digit carries its TI word";
+    }
     return undefined;
 }

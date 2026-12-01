@@ -55,3 +55,19 @@
   shape: "a: mi-E > duna-A > meon-E ^pa duna-A[vo: mo-E]"
   note: a hyphen inside the resumed verb does not change the word
   no_warning: true
+
+- text: "a mi 3 meon pa to vo mo"
+  error: "Failed to resume"
+  reader:
+    shape: "a: mi-E > #(3)-A > meon-E ^pa #(to)-A[vo: mo-E]"
+  note: a digit is its TI word, so PA resumes 3 with to
+
+- text: "a mi to meon pa 3 vo mo"
+  error: "Failed to resume"
+  reader:
+    shape: "a: mi-E > #(to)-A > meon-E ^pa #(3)-A[vo: mo-E]"
+  note: a TI word is resumed by its digit
+
+- text: "a mi co [3] meon pa co [to] vo mo"
+  error: "Failed to resume"
+  note: a digit in a foreign quote is raw text, not its TI word

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import * as parser from "../grammar/eberban.peggy.js";
 import { loadDictionary } from "../grammar/dictionary-file.js";
-import { readUnit } from "./words.ts";
+import { DIGIT_WORDS, readUnit } from "./words.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const corpusDir = join(here, "..", "grammar", "corpus");
@@ -57,6 +57,8 @@ function normalize(node) {
     const copy = {};
     for (const key of WORD_FIELDS) if (node[key] !== undefined) copy[key] = node[key];
     if (!NATIVE_FAMILIES.has(copy.family) && typeof copy.word === "string") copy.family = "Particle";
+    // The reader gives a digit its TI word, the PEG does not.
+    if (typeof copy.symbol === "string") copy.word = DIGIT_WORDS[copy.symbol];
     return copy;
 }
 

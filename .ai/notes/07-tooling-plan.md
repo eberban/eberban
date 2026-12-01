@@ -99,6 +99,12 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
    - DI before RI stays on the erased chain node, with a warning. The PEG moves it onto the
      word after RI. Why: it is written before the eraser, so RI erases it with the chain;
      moved onto the next word, it would escape the erasure.
+   - A digit is strictly equivalent to its TI word (`3` is `to`), as if that word had been
+     written, delimited on both sides; the digit node carries `word` next to `symbol`, which
+     keeps the written form for display. PA resumes `3` with `to` and the reverse. Not inside
+     foreign quotes: their content is raw text. The PEG gives digits no `word`, so its PA
+     compares `3` and `to` as different verbs. mia, paraphrased (2026-12-01): reading a digit is
+     the same as reading its TI word, well delimited.
    - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
      (`mi` may become `mia`); `end()` reads as if the text ended there.
    - Wired into the CLI (`--reader`), the visual parser (parser selector, status and timings),
