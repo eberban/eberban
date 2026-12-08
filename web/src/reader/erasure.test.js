@@ -1,6 +1,7 @@
 // RA, RI and gibberish, where the reader follows its own rules rather than the PEG grammar:
 // - RA erases the sentence being read in the innermost open text, never across a quote or
-//   parenthetical boundary, whole even when it read to its end before a word that fits nowhere;
+//   parenthetical boundary, whole even when it read to its end before a word that fits nowhere,
+//   and also after a number with misordered parts;
 // - a quote or parenthetical keeps the text it cannot read as gibberish, closed by CAI or DAI
 //   after a space; RA in gibberish erases the sentence.
 
@@ -71,6 +72,11 @@ describe("RA", () => {
         expect(sentences(tree("a mi cai ra a mo"))).toEqual(["Erased Invalid:mi cai", "A Sentence"]);
         expect(sentences(tree("a ci bo be ra a mo"))).toEqual(["Erased Invalid:ci bo be", "A Sentence"]);
         expect(sentences(tree("a mi ca a ke vei ra a mo"))).toEqual(["Erased Invalid:mi ca a ke vei", "A Sentence"]);
+    });
+
+    it("erases a sentence holding a number with misordered parts", () => {
+        expect(read("a mi ja to jo jo").kind).toBe("error");
+        expect(sentences(tree("a mi ja to jo jo ra a mo"))).toEqual(["Erased Invalid:mi ja to jo jo", "A Sentence"]);
     });
 
     it("keeps the PA resume read last", () => {

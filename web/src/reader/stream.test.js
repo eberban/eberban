@@ -1,7 +1,9 @@
 // Reading a text in pieces gives the same result as reading it whole, and states never change.
 
 import { describe, it, expect } from "vitest";
-import { read, start } from "./reader.ts";
+import { NEXT_EXAMPLES, read, start } from "./reader.ts";
+import { readUnit } from "./words.ts";
+import { wordToken } from "./tokens.ts";
 import { corpusTexts, dictionaryTexts, randomTexts } from "./test-texts.js";
 
 // The state after each character of the text.
@@ -56,5 +58,53 @@ describe("streaming: pending tail", () => {
         const state = start().feed("a mi ca mi kkk mi");
         expect(state.status).toMatchObject({ kind: "gibberish", context: "quote" });
         expect(state.end().kind).toBe("tree");
+    });
+});
+
+describe("streaming: next families", () => {
+    it("has examples of their own family", () => {
+        for (const [family, example] of NEXT_EXAMPLES) {
+            const unit = readUnit(example, 0, true);
+            if (family === "RI") expect(unit).toMatchObject({ kind: "unit", unit: { kind: "chain-eraser" } });
+            else expect(unit.kind === "unit" && unit.unit.kind === "word" && wordToken(unit.unit.word, []).family, example).toBe(family);
+        }
+    });
+
+    it("lists what can start a text", () => {
+        const next = start().next();
+        expect(next).toEqual(expect.arrayContaining(["A", "Root", "MI", "PE", "CA"]));
+        expect(next).not.toEqual(expect.arrayContaining(["VI"]));
+        expect(next).not.toEqual(expect.arrayContaining(["CAI"]));
+        expect(next).not.toEqual(expect.arrayContaining(["DAI"]));
+        expect(next).not.toEqual(expect.arrayContaining(["RI"]));
+    });
+
+    it("lists verbs after PE", () => {
+        const next = start().feed("a pe").next();
+        expect(next).toEqual(expect.arrayContaining(["Root", "Compound", "MI"]));
+        for (const family of ["A", "PEI", "VI"]) expect(next).not.toEqual(expect.arrayContaining([family]));
+    });
+
+    it("lists the closer in a quote", () => {
+        expect(start().feed("a mi ca mi").next()).toEqual(expect.arrayContaining(["CAI", "Root"]));
+    });
+
+    it("lists RI and metadata where they fit", () => {
+        expect(start().feed("a mi").next()).toEqual(expect.arrayContaining(["RI", "DI", "DU"]));
+        expect(start().feed("a").next()).not.toEqual(expect.arrayContaining(["RI"]));
+    });
+
+    it("names what spelling and foreign quotes read", () => {
+        expect(start().feed("a mi ce").next()).toEqual(["syllable", "CEI"]);
+        expect(start().feed("a mi ce ti").next()).toEqual(["syllable", "CEI"]);
+        expect(start().feed("a mi co").next()).toEqual(["raw text"]);
+        expect(start().feed("a mi co [foo").next()).toEqual(["raw text"]);
+        expect(start().feed("a mi co [foo]").next()).toEqual(expect.arrayContaining(["A", "VI"]));
+    });
+
+    it("lists only what ends gibberish", () => {
+        expect(start().feed("a mi dai ").next()).toEqual(["RA"]);
+        expect(start().feed("a mi dai").next()).toEqual(["RA"]);
+        expect(start().feed("a mi ca mi kkk ").next()).toEqual(["RA", "CAI"]);
     });
 });

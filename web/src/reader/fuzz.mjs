@@ -1,12 +1,17 @@
 // Random texts read by the PEG and the reader, with their divergences grouped by kind and a few
 // examples of each. Divergences decided in divergences.js are only counted.
 //
-//   node src/reader/fuzz.mjs [seed] [count]
+//   node src/reader/fuzz.mjs [seed] [count] [guided]
+//
+// `guided`: each word is drawn from a family the reader accepts next, except one in ten drawn
+// from all words, so that texts reach deeper than the first misplaced word.
 //
 // Run from the web/ directory.
 
 import * as parser from "../grammar/eberban.peggy.js";
-import { read } from "./reader.ts";
+import { read, start } from "./reader.ts";
+import { readUnit } from "./words.ts";
+import { wordToken } from "./tokens.ts";
 import { decidedDivergence } from "./divergences.js";
 
 const words = ("a o on ni nu mi mo ke ka ki ko gi ga ba bai bo bu be bi vi ve vo fi fe fa vei pe pei pa po pi si sa se " +
@@ -14,6 +19,41 @@ const words = ("a o on ni nu mi mo ke ka ki ko gi ga ba bai bo bu be bi vi ve vo
 let seed = Number(process.argv[2] ?? 1);
 const rand = n => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
 const count = Number(process.argv[3] ?? 20000);
+const guided = process.argv[4] === "guided";
+
+// The family of the first unit of a word list entry, as `next()` names it. Invalid words, kept
+// in the list for gibberish, have none.
+function familyOf(entry) {
+    const result = readUnit(entry, 0, true);
+    if (result.kind === "error") return "invalid";
+    if (result.kind !== "unit") throw new Error(`fuzz word ${JSON.stringify(entry)}: ${result.kind}`);
+    const { unit } = result;
+    if (unit.kind === "sentence-eraser") return "RA";
+    if (unit.kind === "chain-eraser") return "RI";
+    if (unit.kind !== "word") throw new Error(`fuzz word ${JSON.stringify(entry)}: ${unit.kind}`);
+    return wordToken(unit.word, []).family;
+}
+const byFamily = {};
+for (const entry of words) (byFamily[familyOf(entry)] ??= []).push(entry);
+
+function randomText() {
+    const n = 1 + rand(7);
+    return Array.from({ length: n }, () => words[rand(words.length)]).join(" ");
+}
+
+function guidedText() {
+    const n = 1 + rand(12);
+    const parts = [];
+    let state = start();
+    for (let i = 0; i < n; i++) {
+        const families = state.next().filter(f => f in byFamily);
+        const pool = rand(10) === 0 || families.length === 0 ? words : byFamily[families[rand(families.length)]];
+        const word = pool[rand(pool.length)];
+        state = state.feed(i === 0 ? word : ` ${word}`);
+        parts.push(word);
+    }
+    return parts.join(" ");
+}
 
 const peg = text => {
     try { const { warnings: _, ...tree } = parser.parse(text); return { tree }; }
@@ -24,8 +64,7 @@ const kinds = {};
 const examples = {};
 const decided = {};
 for (let i = 0; i < count; i++) {
-    const n = 1 + rand(7);
-    const text = Array.from({ length: n }, () => words[rand(words.length)]).join(" ");
+    const text = guided ? guidedText() : randomText();
     const p = peg(text);
     const r = read(text);
     let kind;

@@ -140,6 +140,8 @@ function readInput(input) {
     const endedAt = performance.now();
     const result = state.end();
     const doneAt = performance.now();
+    const next = state.next();
+    const nextAt = performance.now();
 
     const status = state.status.kind === "gibberish"
         ? `gibberish in ${state.status.context} text: ${state.status.message}`
@@ -147,6 +149,7 @@ function readInput(input) {
     $('#reader_info').text([
         `status:  ${status}`,
         `pending: ${JSON.stringify(state.pending)} (decided up to ${state.decided})`,
+        `next:    ${next.join(", ")} (${(nextAt - doneAt).toFixed(2)} ms)`,
         `feed:    ${(endedAt - fedAt).toFixed(2)} ms (${input.length - resumedAt} chars from ${resumedAt})`,
         `end:     ${(doneAt - endedAt).toFixed(2)} ms`,
     ].join("\n"));

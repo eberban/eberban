@@ -29,7 +29,7 @@ import { readForeign } from "./modes.ts";
 import { Source } from "./source.ts";
 import type { Span } from "./source.ts";
 import { defined, last, missing } from "./util.ts";
-import type { Reading } from "./frames/frame.ts";
+import type { Reading, ReadingMode } from "./frames/frame.ts";
 import { FrameError, closeDownTo, feed } from "./frames/stack.ts";
 import { SentenceFrame, TextFrame } from "./frames/text.ts";
 import type { OpenSentence, TextContext } from "./frames/text.ts";
@@ -88,7 +88,36 @@ export class ReaderState {
     get status(): ReadStatus {
         return this.reader.status;
     }
+
+    // The families that can start the next word, after a space: those whose example word keeps
+    // the text reading. Metadata (DI, DU) is held until the word after it, so it is tried before
+    // each family found. RA, accepted anywhere, is listed only in gibberish, which it always ends;
+    // it is not tried, as it waits for the word after it. A spelling quote reads syllables until
+    // CEI, and a foreign quote raw text: no family is tried there.
+    next(): string[] {
+        // The space decides the pending tail, which may turn to gibberish.
+        const spaced = this.feed(" ");
+        if (spaced.reader.mode === "spelling") return ["syllable", "CEI"];
+        if (spaced.reader.mode === "foreign") return ["raw text"];
+        const keepsReading = (example: string) => spaced.feed(`${example} `).status.kind === "reading";
+        const found = NEXT_EXAMPLES.filter(([, example]) => keepsReading(example));
+        const families = found.map(([family]) => family);
+        if (spaced.status.kind === "gibberish") return ["RA", ...families];
+        if (found.some(([, example]) => keepsReading(`di ${example}`))) families.push("DI", "DU");
+        return families;
+    }
 }
+
+// One example word per family, for `next()`.
+export const NEXT_EXAMPLES: readonly (readonly [string, string])[] = [
+    ["A", "a"], ["O", "o"], ["NI", "ni"], ["BI", "bi"], ["BA", "ba"], ["BE", "be"], ["BO", "bo"], ["BU", "bu"],
+    ["SI", "si"], ["ZI", "zi"], ["FI", "fi"], ["VI", "vi"], ["VEI", "vei"], ["MI", "mi"], ["KI", "ke"], ["GI", "gi"],
+    ["PE", "pe"], ["PEI", "pei"], ["PA", "pa"], ["PI", "pi"], ["PO", "po"], ["TI", "to"],
+    ["JU", "ju"], ["JO", "jo"], ["JA", "ja"], ["JE", "je"], ["JI", "ji"],
+    ["CA", "ca"], ["CAI", "cai"], ["CE", "ce"], ["CEI", "cei"], ["CI", "ci"], ["CO", "co"], ["COI", "coi"],
+    ["DA", "da"], ["DAI", "dai"], ["DE", "de"], ["DO", "do"], ["RI", "ri"],
+    ["Root", "mian"], ["Compound", "e mian bjan"], ["FFVariable", "ialis"], ["Borrowing", "ubob"],
+];
 
 // Whether the text may still grow.
 type Ending = "open" | "final";
@@ -146,6 +175,10 @@ class Reader {
         return this.pos;
     }
 
+    get mode(): ReadingMode {
+        return last(this.stack)?.mode ?? "normal";
+    }
+
     get status(): ReadStatus {
         const gibberish = this.gibberish;
         if (missing(gibberish)) return { kind: "reading" };
@@ -200,7 +233,7 @@ class Reader {
 
     // The next token, or no token when the unit was metadata or RA. `from`: where the unit starts.
     private nextToken(): { token?: Token; from: number } | "pending" {
-        const mode = last(this.stack)?.mode ?? "normal";
+        const mode = this.mode;
         const spacesStart = this.pos;
         if (mode === "foreign") {
             const foreign = readForeign(this.text, this.pos, this.final);

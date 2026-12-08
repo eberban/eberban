@@ -115,10 +115,21 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      as quoted. The PEG compares them. mia (2026-12-01): the PA comparison must ignore attached
      metadata; PA compares only what remains after erasure. A PA inside a quote reads as
      anywhere else.
+   - A number whose parts break the order JU JO JA JE JI (`ja to jo jo`) is an error of the
+     sentence, which turns to gibberish: RA erases it like any sentence that fails. The PEG
+     fails on the whole text, RA after it or not. mia (2026-12-08, translated): RA must be able
+     to recover from that error.
    - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
-     (`mi` may become `mia`); `end()` reads as if the text ended there.
-   - Wired into the CLI (`--reader`), the visual parser (parser selector, status and timings),
-     and the parse corpus. `node src/reader/fuzz.mjs` lists divergences on random texts.
+     (`mi` may become `mia`); `end()` reads as if the text ended there. `next()` lists the
+     families that can start the next word, by trying one example word per family; metadata
+     (DI, DU) is listed when it fits before one of the families found. RA, accepted anywhere,
+     is listed only in gibberish, where only what ends it is listed (RA, and the closer of a
+     quote or parenthetical). In a spelling quote it gives `syllable` and `CEI`, in a foreign
+     quote `raw text`.
+   - Wired into the CLI (`--reader`), the visual parser (parser selector, status, next
+     families and timings), and the parse corpus. `node src/reader/fuzz.mjs` lists divergences
+     on random texts; with `guided`, each word comes from a family `next()` lists, except one
+     in ten from all words.
    - Intended as is, not PEG artifacts to simplify away (mia, 2026-12-01):
      - The tree shape, elided particle nodes included. mia, paraphrased: the tree was designed by
        hand to be readable, much better than the PEG's raw output, and other tools consume it;
@@ -129,8 +140,8 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
        until BE, BI given back when it negates neither a step nor a bind, PA resuming up the
        chains. mia, paraphrased: the grammar itself does not change without a good reason, and
        these features are all intended.
-   - Open: digits in gibberish; a completion query (what may come next), usages to define
-     first.
+   - Open: digits in gibberish; a completion query (the shortest addition that finishes the
+     text), usages to define first.
 
 ## Not agreed, listed for completeness
 

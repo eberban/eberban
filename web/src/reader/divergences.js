@@ -90,6 +90,7 @@ const UNCLOSED_FOREIGN = "Unclosed foreign quote (missing ])";
 const UNCLOSED_PARENTHETICAL = "Unclosed parenthetical (missing dai)";
 const UNMATCHED_CLOSER = /^There is no \w+ scope still open for this \w+ to attach to/;
 const LEADING_RA = /^(ra)+(\s|$)/;
+const NUMBER_ORDER = "Numbers parts must follow order";
 
 // The reason the reader differs from the PEG on this text, or undefined when it must not differ.
 export function decidedDivergence(text, peg, result) {
@@ -104,6 +105,7 @@ export function decidedDivergence(text, peg, result) {
         if (result.kind !== "tree") return undefined;
         if (peg.error.startsWith(ERASED_NEEDS_STARTER)) return "CAI, written or elided, may follow an erased sentence";
         if (UNMATCHED_CLOSER.test(peg.error) && /\bra\b/.test(text)) return "RA erases a word that fits nowhere";
+        if (peg.error.startsWith(NUMBER_ORDER) && /\bra\b/.test(text)) return "RA erases a number with misordered parts";
         if (peg.error.startsWith(NO_VERB) && negatesBind(result.tree)) return "the PEG reads BI before FI as negating a step";
         if (peg.error.startsWith(UNMATCHED_RESUME) && /[0-9]/.test(text)) return "PA resumes a digit with its TI word";
         if (peg.error.startsWith(UNMATCHED_RESUME) && hasMetadata(result.tree)) return "PA ignores attached metadata";
