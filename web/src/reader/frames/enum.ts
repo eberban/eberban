@@ -50,7 +50,11 @@ export class EnumFrame extends Frame<EnumFrame> {
             return refuse();
         }
 
-        if (isWord(token, "BU")) return this.consume({ sep: particleNode(token) });
+        if (isWord(token, "BU")) {
+            // The BU before has no chain.
+            if (defined(this.sep)) return fail("A chain must contain at least one (non erased) verb", token.span);
+            return this.consume({ sep: particleNode(token) });
+        }
         if (defined(this.sep)) return this.push(new ChainFrame({ single: false }), { awaiting: "item" });
         return refuse();
     }

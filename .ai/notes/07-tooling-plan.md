@@ -71,6 +71,11 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
    the fuzz compare both to catch regressions, and where they diverge, the decisions here are
    the reference, not the PEG. Error messages may differ (more precise is welcome). Decisions
    with mia, 2026-11-30 and 2026-12-01, each with why it departs from the PEG:
+   - The parsers read families only: every member of a family parses the same, and the meaning of
+     individual members comes at a later stage. So the refgram's single-member families (DA, PI,
+     PO, BU) and its JI after a non-integer are semantic rules, not grammar. mia (2026-12-08,
+     translated): the parser only cares about families; meaning is given to individual members
+     at a later step.
    - Words are read independently of syntax (`a mi vatsla` reads `vatsla`). Why: the PEG's
      segmentation depends on the syntax around a word, and read `va tsla` there.
    - RA erases the whole current sentence of the innermost open text, never past a quote or

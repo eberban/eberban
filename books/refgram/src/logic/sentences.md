@@ -112,6 +112,11 @@ __A/O/NI__ included. It must be surrounded by spaces or pauses.
 Several __ra__ in a row (__ra ra__) erase a single sentence. A __ra__ with nothing to erase, such as
 at the very start of the text, erases nothing.
 
+A __ra__ after a paragraph marker __PO__ and before the first sentence of its paragraph erases the
+__PO__ along with its annotations: the text continues the previous paragraph, and its next
+sentence must start with __A/O/NI__. To start a new paragraph, write __PO__ again after __ra__. The
+sentence before the erased __PO__ stays finished.
+
 __ra__ only erases inside the text being read: inside a __ca__ quote or a __da__ parenthetical, it
 erases back to the start of the current sentence of that quote or parenthetical, never past its
 __ca__ or __da__, even if it is not closed yet.
