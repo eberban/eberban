@@ -140,6 +140,16 @@ function hasWideNegation(node) {
     return node.wide_negation !== undefined || Object.values(node).some(hasWideNegation);
 }
 
+// The tree with the characters read as spaces trimmed from each erased text.
+function withTrimmedRests(node) {
+    if (Array.isArray(node)) return node.map(withTrimmedRests);
+    if (typeof node !== "object" || node === null) return node;
+    const entries = Object.entries(node).map(([key, value]) => [key, withTrimmedRests(value)]);
+    const trimmed = Object.fromEntries(entries);
+    if (node.kind === "Erased Invalid") trimmed.rest = node.rest.replace(/^[^a-z0-9-]+|[^a-z0-9-]+$/gi, "");
+    return trimmed;
+}
+
 // Whether the reader's RA erased a PO and its postfixes before the first sentence of a paragraph.
 const erasesParagraphStart = tree => erasedNodes(tree).some(node => node.starter?.family === "PO");
 
@@ -272,6 +282,9 @@ export function decidedDivergence(text, peg, result) {
     if (result.kind === "error" && result.message === UNCLOSED_SPELLING && hasFamily(text, "RA")) return "RA is a syllable in a spelling quote";
     if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && hasFamily(text, "RA")) return "RA in a parenthetical erases inside it only";
     if (result.kind === "error" && result.message === UNCLOSED_FOREIGN) return "an unclosed foreign quote leaves the text unfinished";
+    if (result.kind === "tree" && sortedJson(withTrimmedRests(result.tree)) === sortedJson(withTrimmedRests(peg.tree)) && sortedJson(result.tree) !== sortedJson(peg.tree)) {
+        return "an erased text keeps the characters read as spaces at its ends";
+    }
     if (result.kind === "tree" && /[0-9]/.test(text) && sortedJson(withoutDigitWords(result.tree)) === sortedJson(peg.tree)) {
         return "a digit carries its TI word";
     }

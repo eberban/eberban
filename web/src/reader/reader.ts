@@ -148,6 +148,14 @@ interface Gibberish {
     open?: OpenSentence;
 }
 
+// Where a unit starts and where the unit before it ended, newest first. Shared between states,
+// never changed.
+interface Gap {
+    start: number;
+    before: number;
+    previous?: Gap;
+}
+
 class Reader {
     text: string;
     private stack: Reading[] = [new TextFrame("root")];
@@ -155,6 +163,7 @@ class Reader {
     private pre: Metadata[] = [];
     private scope?: WordNode;
     private gibberish?: Gibberish;
+    private gaps?: Gap;
     private warnings: Warning[] = [];
     private result?: ReadResult;
     private ending: Ending = "open";
@@ -244,6 +253,7 @@ class Reader {
             }
             if (foreign.kind === "error") throw new ReadError(foreign.message, foreign.span);
             this.pos = foreign.span[1];
+            this.gaps = { start: foreign.span[0], before: spacesStart, previous: this.gaps };
             return { token: foreign, from: foreign.span[0] };
         }
 
@@ -253,11 +263,12 @@ class Reader {
         if (result.kind === "error") throw new ReadError(result.message, result.span);
         const from = result.span[0];
         this.pos = result.span[1];
+        this.gaps = { start: from, before: spacesStart, previous: this.gaps };
 
         const unit = result.unit;
         switch (unit.kind) {
             case "sentence-eraser":
-                this.erase(unit.text, spacesStart);
+                this.erase(unit.text, from);
                 return { from };
             case "chain-eraser":
                 return { token: this.eraserWithMetadata(result.span), from };
@@ -354,7 +365,7 @@ class Reader {
         const paragraphStart = text.paragraphStart;
         let erased: TextFrame;
         if (defined(paragraphStart)) {
-            erased = text.erasedParagraphStart(this.raw(paragraphStart.span[1], restEnd), eraser);
+            erased = text.erasedParagraphStart(this.rest(paragraphStart.span[1], restEnd), eraser);
         } else {
             const framesAbove = this.stack.length - 1 > index;
             const sentenceBeforeMetadata = defined(text.open) && defined(held);
@@ -364,7 +375,7 @@ class Reader {
             } else {
                 // Not read to its end: replaced by its raw text, after its starter and its postfixes.
                 const open = openSentence(this.stack, index, held ?? restEnd);
-                erased = text.erasedInvalid(this.raw(open?.restStart ?? held ?? restEnd, restEnd), eraser, open?.starter ?? null);
+                erased = text.erasedInvalid(this.rest(open?.restStart ?? held ?? restEnd, restEnd), eraser, open?.starter ?? null);
             }
         }
         this.stack = [...this.stack.slice(0, index), erased];
@@ -417,7 +428,7 @@ class Reader {
                 if (read.kind === "pending") return this.pendingAt(p);
                 const unit = read.kind === "unit" ? read.unit : undefined;
                 if (unit?.kind === "sentence-eraser") {
-                    this.eraseGibberish(gibberish, unit.text, read.span, p);
+                    this.eraseGibberish(gibberish, unit.text, read.span, read.span[0]);
                     return;
                 }
                 const isCloser = unit?.kind === "word" && unit.word.family === "Particle" && unit.word.word === closer;
@@ -440,8 +451,8 @@ class Reader {
         const open = gibberish.open ?? text.open;
         const paragraphStart = missing(open) ? text.paragraphStart : undefined;
         const erased = defined(paragraphStart)
-            ? text.erasedParagraphStart(this.raw(paragraphStart.span[1], restEnd), eraser)
-            : text.erasedInvalid(this.raw(open?.restStart ?? gibberish.from, restEnd), eraser, open?.starter ?? null);
+            ? text.erasedParagraphStart(this.rest(paragraphStart.span[1], restEnd), eraser)
+            : text.erasedInvalid(this.rest(open?.restStart ?? gibberish.from, restEnd), eraser, open?.starter ?? null);
         this.stack = [...this.stack.slice(0, gibberish.text), erased];
         this.gibberish = undefined;
         this.pos = span[1];
@@ -478,6 +489,16 @@ class Reader {
 
     private raw(start: number, end: number): string {
         return this.text.slice(start, Math.max(start, end)).trim();
+    }
+
+    // The text erased from `start` to `end`, verbatim: a unit starting at `start` takes the
+    // characters read as spaces before it, back to the end of the unit before.
+    private rest(start: number, end: number): string {
+        let verbatimStart = start;
+        for (let gap = this.gaps; defined(gap) && gap.start >= start; gap = gap.previous) {
+            if (gap.start === start) verbatimStart = gap.before;
+        }
+        return this.raw(verbatimStart, end);
     }
 }
 

@@ -59,6 +59,11 @@ describe("streaming: pending tail", () => {
         expect(state.status).toMatchObject({ kind: "gibberish", context: "quote" });
         expect(state.end().kind).toBe("tree");
     });
+
+    it("waits for the end of a word that is not a syllable", () => {
+        checkPrefixes("a ce bdan cei");
+        expect(start().feed("a ce bda").feed("n cei").end()).toEqual(read("a ce bdan cei"));
+    });
 });
 
 describe("streaming: next families", () => {

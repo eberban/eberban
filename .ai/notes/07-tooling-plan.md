@@ -80,6 +80,10 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      sentence (`cai`, `vei`, `fi`...), and RA then erases only the junk after it. mia: that split
      was problematic; the PEG needs the rule to avoid misparsing some passages, the reader, with
      no backtracking, does not.
+   - The `rest` of an erased sentence is the text as written, trimmed of blanks only: characters
+     read as spaces (`[`, `]`, `.`...) and hesitations (`n`) at its ends stay (`a bdan co [foo
+     bar] ra` keeps `bdan co [foo bar]`). The PEG drops them at the end. mia (2026-12-08,
+     translated): the rest must hold the text verbatim, the hesitations too.
    - Grammatical quotes (`ca`, `da`) keep the text they cannot read as a `Gibberish` node, with
      a warning, from the start of the current sentence until `ra` or a spaced `cai`/`dai`; the
      text around reads on. Any word that can neither continue the quoted text nor close the

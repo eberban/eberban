@@ -829,7 +829,7 @@ class WordReader {
 
     private chunkEnd(pos: number): number {
         let end = pos;
-        while (end < this.src.text.length && !this.src.isSpaceChar(end)) end++;
+        while (!this.src.atEnd(end) && !this.src.isSpaceChar(end)) end++;
         return Math.max(end, pos + 1);
     }
 

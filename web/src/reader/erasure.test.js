@@ -140,9 +140,18 @@ describe("gibberish", () => {
         expect(sentences(tree("a mi bdan ra a mo"))).toEqual(["Erased Invalid:mi bdan", "A Sentence"]);
     });
 
-    // `[` reads as a space, so the erased text ends before it.
     it("reads nothing until RA, not even a foreign quote", () => {
-        expect(sentences(tree("a nt co [x ra a mo"))).toEqual(["Erased Invalid:nt co", "A Sentence"]);
+        expect(sentences(tree("a nt co [x ra a mo"))).toEqual(["Erased Invalid:nt co [x", "A Sentence"]);
+    });
+
+    it("erases the text verbatim, with the characters read as spaces at its ends", () => {
+        expect(sentences(tree("a bdan co [foo bar] ra a mo"))).toEqual(["Erased Invalid:bdan co [foo bar]", "A Sentence"]);
+        expect(sentences(tree("a mi bdan. ra a mo"))).toEqual(["Erased Invalid:mi bdan.", "A Sentence"]);
+        expect(sentences(tree("a n bdan n ra a mo"))).toEqual(["Erased Invalid:n bdan n", "A Sentence"]);
+        expect(sentences(tree("a de ci co [bdan] ra a mo"))).toEqual(["Erased Invalid:[bdan]", "A Sentence"]);
+        // The `]` closing a foreign quote kept on the starter is not part of the erased text.
+        expect(sentences(tree("a de co [x] [bdan ra a mo"))).toEqual(["Erased Invalid:[bdan", "A Sentence"]);
+        expect(sentences(tree("po de mi [ ra a mo"))).toEqual(["Erased Invalid:de mi [", "A Sentence"]);
     });
 
     it("is an error at the end of the root text", () => {
