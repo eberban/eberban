@@ -1,18 +1,158 @@
 // Divergences from the PEG grammar decided for the reader. `peg` is `{ tree }` or `{ error }`,
 // `result` is the reader's result.
 
+import { read } from "./reader.ts";
+import { readUnit } from "./words.ts";
+import { wordToken } from "./tokens.ts";
+import { ELIDES_CAI } from "./frames/text.ts";
+
+// The units of a text read alone, each with its family: a word's family, RA, RI, or "invalid"
+// for a unit that cannot be read.
+function units(text) {
+    const found = [];
+    for (let pos = 0; pos < text.length;) {
+        const result = readUnit(text, pos, true);
+        if (result.kind === "pending") break;
+        if (result.kind === "error") {
+            found.push({ family: "invalid", span: result.span, spaceBefore: true });
+            pos = Math.max(result.span[1], pos + 1);
+            continue;
+        }
+        if (result.unit.kind === "end") break;
+        found.push({ family: unitFamily(result.unit), span: result.span, spaceBefore: result.spaceBefore });
+        pos = Math.max(result.span[1], pos + 1);
+    }
+    return found;
+}
+
+function unitFamily(unit) {
+    switch (unit.kind) {
+        case "word":
+            return wordToken(unit.word, []).family;
+        case "sentence-eraser":
+            return "RA";
+        case "chain-eraser":
+            return "RI";
+        default:
+            return unit.kind;
+    }
+}
+
+const hasFamily = (text, ...families) => units(text).some(u => families.includes(u.family));
+const startsWithFamily = (text, family) => units(text)[0]?.family === family;
+
+// Whether a word of family `then` follows a word of family `first`.
+function hasFamilyAfter(text, first, then) {
+    const found = units(text);
+    const index = found.findIndex(u => u.family === first);
+    return index >= 0 && found.slice(index + 1).some(u => u.family === then);
+}
+
+// Whether a word of family `first` is directly followed by a word of one of `then`.
+function hasFamilyPair(text, first, then) {
+    const found = units(text);
+    return found.some((u, i) => u.family === first && then.includes(found[i + 1]?.family));
+}
+
+// The ends of the words of one of `families` written after a space: closers of gibberish.
+const spacedEnds = (text, ...families) => units(text).filter(u => u.spaceBefore && families.includes(u.family)).map(u => u.span[1]);
+
 function hasGibberish(node) {
     if (Array.isArray(node)) return node.some(hasGibberish);
     if (typeof node !== "object" || node === null) return false;
     return node.kind === "Gibberish" || Object.values(node).some(hasGibberish);
 }
 
-// Whether some text erased as invalid matches `pattern`.
-function erasedRest(node, pattern) {
-    if (Array.isArray(node)) return node.some(n => erasedRest(n, pattern));
+// Whether some text erased as invalid passes `test`.
+function erasedRest(node, test) {
+    if (Array.isArray(node)) return node.some(n => erasedRest(n, test));
     if (typeof node !== "object" || node === null) return false;
-    if (node.kind === "Erased Invalid" && pattern.test(node.rest)) return true;
-    return Object.values(node).some(n => erasedRest(n, pattern));
+    if (node.kind === "Erased Invalid" && test(node.rest)) return true;
+    return Object.values(node).some(n => erasedRest(n, test));
+}
+
+// The nodes of text erased as invalid, in text order.
+function erasedNodes(node, found = []) {
+    if (Array.isArray(node)) {
+        for (const n of node) erasedNodes(n, found);
+        return found;
+    }
+    if (typeof node !== "object" || node === null) return found;
+    if (node.kind === "Erased Invalid") found.push(node);
+    for (const value of Object.values(node)) erasedNodes(value, found);
+    return found;
+}
+
+// Whether some text erased as invalid fails, read alone, with an error starting with `message`.
+function erasesFailure(tree, message) {
+    return erasedNodes(tree).some(node => {
+        const result = read(`a ${node.rest}`);
+        return result.kind === "error" && result.message.startsWith(message);
+    });
+}
+
+// Whether the PEG kept erased text inside a quote that the reader closed: some text the reader
+// erased holds a quote that reads, alone, up to a spaced CAI.
+function reopensQuote(pegTree, tree) {
+    if (!quotesErasure(pegTree)) return false;
+    return erasedNodes(tree).some(node => spacedEnds(node.rest, "CAI").some(end => read(`a ${node.rest.slice(0, end)}`).kind === "tree"));
+}
+
+function quotesErasure(node) {
+    if (Array.isArray(node)) return node.some(quotesErasure);
+    if (typeof node !== "object" || node === null) return false;
+    if (node.kind === "GrammaticalQuote" && erasedNodes(node.text).length > 0) return true;
+    return Object.values(node).some(quotesErasure);
+}
+
+// Whether some text erased as invalid holds a quote or parenthetical that kept gibberish up to
+// its spaced closer.
+function erasesQuotedGibberish(tree) {
+    return erasedNodes(tree).some(node => spacedEnds(node.rest, "CAI", "DAI").some(end => {
+        const result = read(`a ${node.rest.slice(0, end)}`);
+        return result.kind === "tree" && hasGibberish(result.tree);
+    }));
+}
+
+// Whether the reader's RA erased postfixes of a starter that the PEG kept by ending them before
+// the word that failed: an erased text of the PEG is a shorter end of the reader's, which starts
+// with them.
+function erasesUnclosedPostfixes(pegTree, tree) {
+    const pegErased = erasedNodes(pegTree);
+    return erasedNodes(tree).some((node, i) => {
+        const peg = pegErased[i];
+        if (peg === undefined || peg.rest === node.rest || !node.rest.endsWith(peg.rest)) return false;
+        return Array.isArray(peg.starter?.post) && ["DE", "DA"].includes(units(node.rest)[0]?.family);
+    });
+}
+
+// The chains erased by RI, and whether a BI negates the rest of a chain.
+function riErasures(node) {
+    if (Array.isArray(node)) return node.reduce((n, item) => n + riErasures(item), 0);
+    if (typeof node !== "object" || node === null) return 0;
+    const own = Array.isArray(node.erased) ? node.erased.length : 0;
+    return own + Object.values(node).reduce((n, value) => n + riErasures(value), 0);
+}
+
+function hasWideNegation(node) {
+    if (Array.isArray(node)) return node.some(hasWideNegation);
+    if (typeof node !== "object" || node === null) return false;
+    return node.wide_negation !== undefined || Object.values(node).some(hasWideNegation);
+}
+
+// Whether the reader's RA erased a PO and its postfixes before the first sentence of a paragraph.
+const erasesParagraphStart = tree => erasedNodes(tree).some(node => node.starter?.family === "PO");
+
+// Whether the PEG elided the CAI of an empty quote.
+function elidesEmptyQuote(node) {
+    if (Array.isArray(node)) return node.some(elidesEmptyQuote);
+    if (typeof node !== "object" || node === null) return false;
+    if (node.kind === "GrammaticalQuote" && node.end?.elided === true && isEmptyQuoteText(node.text)) return true;
+    return Object.values(node).some(elidesEmptyQuote);
+}
+
+function isEmptyQuoteText(text) {
+    return typeof text === "object" && text !== null && text.paragraphs === null && text.flags == null;
 }
 
 // A sentence list where invalid text erased without a starter follows a sentence kept: the PEG
@@ -89,36 +229,48 @@ const NOT_SYLLABLE = "Expected a syllable, or CEI to close the spelling quote";
 const UNCLOSED_FOREIGN = "Unclosed foreign quote (missing ])";
 const UNCLOSED_PARENTHETICAL = "Unclosed parenthetical (missing dai)";
 const UNMATCHED_CLOSER = /^There is no \w+ scope still open for this \w+ to attach to/;
-const LEADING_RA = /^(ra)+(\s|$)/;
 const NUMBER_ORDER = "Numbers parts must follow order";
 
 // The reason the reader differs from the PEG on this text, or undefined when it must not differ.
 export function decidedDivergence(text, peg, result) {
-    if (result.kind === "tree" && LEADING_RA.test(text)) return "RA at the start of the text erases nothing";
+    if (result.kind === "tree" && startsWithFamily(text, "RA")) return "RA at the start of the text erases nothing";
     if (result.kind === "tree" && hasGibberish(result.tree)) return "quotes and parentheticals keep the text they cannot read";
     if (result.kind === "tree" && result.warnings.some(w => EMPTY_QUOTE_NOT_CLOSED.test(w.message))) return "an empty quote is written ca cai";
-    if (result.kind === "tree" && erasedRest(result.tree, /\bce\b.*\bra\b/)) return "RA is a syllable in a spelling quote";
-    if (result.kind === "error" && result.message.startsWith(NOT_SYLLABLE) && /\bce\b.*\bra\b/.test(text)) return "RA is a syllable in a spelling quote";
-    if (result.kind === "tree" && peg.tree !== undefined && erasedRest(peg.tree, /^cai\b/)) return "an empty quote is written ca cai";
+    if (result.kind === "tree" && erasedRest(result.tree, rest => hasFamilyAfter(rest, "CE", "RA"))) return "RA is a syllable in a spelling quote";
+    if (result.kind === "error" && result.message.startsWith(NOT_SYLLABLE) && hasFamilyAfter(text, "CE", "RA")) return "RA is a syllable in a spelling quote";
+    if (result.kind === "tree" && peg.tree !== undefined && erasedRest(peg.tree, rest => startsWithFamily(rest, "CAI"))) return "an empty quote is written ca cai";
     if (result.kind === "tree" && result.warnings.some(w => w.message === RI_METADATA)) return "metadata before RI stays on the erased chain";
     if (peg.error !== undefined) {
         if (result.kind !== "tree") return undefined;
         if (peg.error.startsWith(ERASED_NEEDS_STARTER)) return "CAI, written or elided, may follow an erased sentence";
-        if (UNMATCHED_CLOSER.test(peg.error) && /\bra\b/.test(text)) return "RA erases a word that fits nowhere";
-        if (peg.error.startsWith(NUMBER_ORDER) && /\bra\b/.test(text)) return "RA erases a number with misordered parts";
+        if (UNMATCHED_CLOSER.test(peg.error) && hasFamily(text, "RA")) return "RA erases a word that fits nowhere";
+        if (peg.error.startsWith(NUMBER_ORDER) && hasFamily(text, "RA")) return "RA erases a number with misordered parts";
         if (peg.error.startsWith(NO_VERB) && negatesBind(result.tree)) return "the PEG reads BI before FI as negating a step";
+        // The PEG keeps the paragraph of the PO erased, without a sentence.
+        if (peg.error.startsWith(NO_VERB) && erasesParagraphStart(result.tree)) return "RA before the first sentence of a paragraph erases its PO";
         if (peg.error.startsWith(UNMATCHED_RESUME) && /[0-9]/.test(text)) return "PA resumes a digit with its TI word";
         if (peg.error.startsWith(UNMATCHED_RESUME) && hasMetadata(result.tree)) return "PA ignores attached metadata";
-        if (peg.error.startsWith(UNMATCHED_RESUME) && /\bri\b/.test(text)) return "PA ignores chains erased by RI";
+        if (peg.error.startsWith(UNMATCHED_RESUME) && hasFamily(text, "RI")) return "PA ignores chains erased by RI";
+        if (peg.error.startsWith(UNMATCHED_RESUME) && erasesFailure(result.tree, UNMATCHED_RESUME)) return "RA erases a PA that resumes nothing";
+        if (erasesFailure(result.tree, peg.error)) return "RA recovers from an error of the sentence it erases";
+        // The PEG elided CAI right after CA, then failed on the word after the empty quote.
+        if (hasFamilyPair(text, "CA", ELIDES_CAI)) return "an empty quote is written ca cai";
         return undefined;
     }
     if (result.kind === "tree" && postsTwice(peg.tree)) return "the PEG posts an interjection twice";
+    if (result.kind === "tree" && hasWideNegation(peg.tree) && riErasures(peg.tree) < riErasures(result.tree)) return "the PEG drops a chain erased by RI before BI";
     if (result.kind === "error" && result.message === UNCLOSED_EMPTY_QUOTE) return "an empty quote is written ca cai";
     // The PEG erased text that opens a quote or parenthetical: RA was read inside it.
-    if (result.kind === "error" && erasedRest(peg.tree, /\b(ca|da)\b/)) return "RA never leaves a quote or parenthetical";
+    if (result.kind === "error" && erasedRest(peg.tree, rest => hasFamily(rest, "CA", "DA"))) return "RA never leaves a quote or parenthetical";
     if (result.kind === "tree" && splitsErasure(peg.tree)) return "RA erases the whole current sentence";
-    if (result.kind === "error" && result.message === UNCLOSED_SPELLING && /\bra\b/.test(text)) return "RA is a syllable in a spelling quote";
-    if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && /\bra\b/.test(text)) return "RA in a parenthetical erases inside it only";
+    if (result.kind === "tree" && erasesFailure(result.tree, NUMBER_ORDER)) return "RA erases a number with misordered parts";
+    if (result.kind === "tree" && reopensQuote(peg.tree, result.tree)) return "a CAI that closed a quote stays its closer";
+    if (result.kind === "tree" && erasesQuotedGibberish(result.tree)) return "quotes and parentheticals keep the text they cannot read";
+    if (result.kind === "tree" && erasesParagraphStart(result.tree)) return "RA before the first sentence of a paragraph erases its PO";
+    if (result.kind === "tree" && erasesUnclosedPostfixes(peg.tree, result.tree)) return "RA erases postfixes no word closed";
+    if (elidesEmptyQuote(peg.tree)) return "an empty quote is written ca cai";
+    if (result.kind === "error" && result.message === UNCLOSED_SPELLING && hasFamily(text, "RA")) return "RA is a syllable in a spelling quote";
+    if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && hasFamily(text, "RA")) return "RA in a parenthetical erases inside it only";
     if (result.kind === "error" && result.message === UNCLOSED_FOREIGN) return "an unclosed foreign quote leaves the text unfinished";
     if (result.kind === "tree" && /[0-9]/.test(text) && sortedJson(withoutDigitWords(result.tree)) === sortedJson(peg.tree)) {
         return "a digit carries its TI word";

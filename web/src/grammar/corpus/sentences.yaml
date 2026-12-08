@@ -115,7 +115,9 @@
 
 - text: "po de mi ra a mo"
   shape: "po: ~ra | a: mo-E"
-  note: RA right after the postfixes of PO keeps them on PO
+  reader:
+    shape: "~ra | a: mo-E"
+  note: the reader's RA before the first sentence of a paragraph erases its PO and postfixes; the PEG keeps them
 
 - text: "a mi pe buri meon ri bure meon"
   shape: "a: mi-E > pe({buri=A > meon-E ri} bure-A > meon-E)-A"

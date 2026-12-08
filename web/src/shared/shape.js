@@ -95,13 +95,13 @@ class Shaper {
             return inner;
         }
         let parts = [this.step(step)];
-        if (step.next) parts.push(this.steps(step.next));
+        if (step.next) parts.push(this.chain(step.next));
         let text = parts.join(" > ");
         if (step.resume) {
             let resumes = Array.isArray(step.resume) ? step.resume : [step.resume];
             for (let r of resumes) {
                 text += ` ^pa ${this.step(r.chain)}`;
-                if (r.next) text += ` > ${this.steps(r.next)}`;
+                if (r.next) text += ` > ${this.chain(r.next)}`;
             }
         }
         return text;

@@ -3,8 +3,8 @@
 //
 //   node src/reader/fuzz.mjs [seed] [count] [guided]
 //
-// `guided`: each word is drawn from a family the reader accepts next, except one in ten drawn
-// from all words, so that texts reach deeper than the first misplaced word.
+// `guided`: each word is a random word of a family the reader accepts next, except one in ten
+// drawn from the word list, so that texts reach deeper than the first misplaced word.
 //
 // Run from the web/ directory.
 
@@ -33,8 +33,18 @@ function familyOf(entry) {
     if (unit.kind !== "word") throw new Error(`fuzz word ${JSON.stringify(entry)}: ${unit.kind}`);
     return wordToken(unit.word, []).family;
 }
+// Particle forms, consonant and vowel then an optional vowel or h and vowel, so that guided texts
+// use every word of a family.
+const VOWELS = [..."aeiou"];
+const particles = [..."bcdfgjklmnprstvz"].flatMap(c => VOWELS.flatMap(v => ["", ...VOWELS, ...VOWELS.map(w => `h${w}`)].map(end => c + v + end)));
 const byFamily = {};
 for (const entry of words) (byFamily[familyOf(entry)] ??= []).push(entry);
+for (const form of particles) {
+    const result = readUnit(form, 0, true);
+    if (result.kind !== "unit" || result.unit.kind !== "word" || result.unit.word.family !== "Particle") continue;
+    const pool = byFamily[familyOf(form)] ??= [];
+    if (!pool.includes(form)) pool.push(form);
+}
 
 function randomText() {
     const n = 1 + rand(7);

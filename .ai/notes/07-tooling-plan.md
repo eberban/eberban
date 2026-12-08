@@ -118,7 +118,25 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
    - A number whose parts break the order JU JO JA JE JI (`ja to jo jo`) is an error of the
      sentence, which turns to gibberish: RA erases it like any sentence that fails. The PEG
      fails on the whole text, RA after it or not. mia (2026-12-08, translated): RA must be able
-     to recover from that error.
+     to recover from that error. The same holds for every error of a sentence (JE without TI, a
+     PA that resumes nothing...): RA erases the sentence, where the PEG fails on the whole text.
+   - A word that fails is never read back to close what was open before it: an elidable
+     terminator (PEI, CAI...) counts as elided only when a word read after it cannot continue,
+     or when RA or the end of the text comes, never just before a word that fails. A CAI that
+     closed a quote stays its closer, and a PA that resumes nothing fails its sentence. The PEG
+     backtracks on such a failure: it elides the terminator before it (`po de pe e mian bjan du
+     je ra` keeps the interjection), reopens the quote, or fails on the whole text. mia
+     (2026-12-08, translated): nothing makes the text leave the PE, no reason to consider a PEI
+     elided; it matches the other decisions and the general idea of no backtracking.
+   - RA after a PO-family word and its postfixes, before any sentence started, erases the PO
+     word and its postfixes, closed or not, as an erased invalid sentence with the PO word as
+     starter, at the end of the paragraph before (the first paragraph at the start of the
+     text). What follows continues that paragraph, and its sentence writes its A/O/NI unless a
+     new PO-family word starts a paragraph. The PO word still closed the sentence before. The
+     PEG erases only what follows the closed postfixes and keeps the paragraph. mia (2026-12-08,
+     translated): if a sentence has not started, PO must be erased; the sentence before stays
+     finished, as a new sentence that is erased keeps the one before finished. To start a new
+     paragraph, the speaker writes PO again after RA.
    - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
      (`mi` may become `mia`); `end()` reads as if the text ended there. `next()` lists the
      families that can start the next word, by trying one example word per family; metadata
@@ -128,8 +146,9 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      quote `raw text`.
    - Wired into the CLI (`--reader`), the visual parser (parser selector, status, next
      families and timings), and the parse corpus. `node src/reader/fuzz.mjs` lists divergences
-     on random texts; with `guided`, each word comes from a family `next()` lists, except one
-     in ten from all words.
+     on random texts; with `guided`, each word is a random word of a family `next()` lists,
+     except one in ten from all words. The divergence checks recognize particles by family,
+     never by a single word of it.
    - Intended as is, not PEG artifacts to simplify away (mia, 2026-12-01):
      - The tree shape, elided particle nodes included. mia, paraphrased: the tree was designed by
        hand to be readable, much better than the PEG's raw output, and other tools consume it;

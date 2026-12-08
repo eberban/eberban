@@ -343,29 +343,29 @@ class Reader {
     // # RA
 
     // RA read normally: the sentence being read is erased, kept if it reads to its end. Metadata
-    // held is erased with it, and the sentence does not read to its end.
+    // held is erased with it, and the sentence does not read to its end. Before the first
+    // sentence of a paragraph, its PO and the postfixes after it are erased instead.
     private erase(eraser: string, restEnd: number): void {
         const held = this.heldStart();
         this.pre = [];
         this.scope = undefined;
         const index = innermostText(this.stack);
         const text = this.textAt(index);
-        const framesAbove = this.stack.length - 1 > index;
-        const sentenceBeforeMetadata = defined(text.open) && defined(held);
-        const closed = framesAbove && !sentenceBeforeMetadata ? this.tryClosingDownTo(index) : undefined;
-
+        const paragraphStart = text.paragraphStart;
         let erased: TextFrame;
-        if (missing(closed)) {
-            // Not read to its end: replaced by its raw text, after its starter and its postfixes.
-            const open = openSentence(this.stack, index, held ?? restEnd);
-            const postfixStart = this.stack[index + 1]?.at[0];
-            const restStart = open?.restStart ?? postfixStart ?? held ?? restEnd;
-            erased = text.erasedInvalid(this.raw(restStart, restEnd), eraser, open?.starter ?? null);
-        } else if (defined(text.open)) {
-            erased = closed.erasedLast(eraser);
+        if (defined(paragraphStart)) {
+            erased = text.erasedParagraphStart(this.raw(paragraphStart.span[1], restEnd), eraser);
         } else {
-            // Without an open sentence, the frames closed are a paragraph's postfixes, kept on its PO.
-            erased = closed.erasedInvalid(this.raw(held ?? restEnd, restEnd), eraser);
+            const framesAbove = this.stack.length - 1 > index;
+            const sentenceBeforeMetadata = defined(text.open) && defined(held);
+            const closed = framesAbove && !sentenceBeforeMetadata ? this.tryClosingDownTo(index) : undefined;
+            if (defined(closed) && defined(text.open)) {
+                erased = closed.erasedLast(eraser);
+            } else {
+                // Not read to its end: replaced by its raw text, after its starter and its postfixes.
+                const open = openSentence(this.stack, index, held ?? restEnd);
+                erased = text.erasedInvalid(this.raw(open?.restStart ?? held ?? restEnd, restEnd), eraser, open?.starter ?? null);
+            }
         }
         this.stack = [...this.stack.slice(0, index), erased];
     }
@@ -438,8 +438,10 @@ class Reader {
     private eraseGibberish(gibberish: Gibberish, eraser: string, span: Span, restEnd: number): void {
         const text = this.textAt(gibberish.text);
         const open = gibberish.open ?? text.open;
-        const rest = this.raw(open?.restStart ?? gibberish.from, restEnd);
-        const erased = text.erasedInvalid(rest, eraser, open?.starter ?? null);
+        const paragraphStart = missing(open) ? text.paragraphStart : undefined;
+        const erased = defined(paragraphStart)
+            ? text.erasedParagraphStart(this.raw(paragraphStart.span[1], restEnd), eraser)
+            : text.erasedInvalid(this.raw(open?.restStart ?? gibberish.from, restEnd), eraser, open?.starter ?? null);
         this.stack = [...this.stack.slice(0, gibberish.text), erased];
         this.gibberish = undefined;
         this.pos = span[1];

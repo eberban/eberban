@@ -1,7 +1,8 @@
 // RA, RI and gibberish, where the reader follows its own rules rather than the PEG grammar:
 // - RA erases the sentence being read in the innermost open text, never across a quote or
 //   parenthetical boundary, whole even when it read to its end before a word that fits nowhere,
-//   and also after a number with misordered parts;
+//   and also after a number with misordered parts; before the first sentence of a paragraph, RA
+//   erases its PO and postfixes, as a sentence of the paragraph before;
 // - a quote or parenthetical keeps the text it cannot read as gibberish, closed by CAI or DAI
 //   after a space; RA in gibberish erases the sentence.
 
@@ -100,11 +101,37 @@ describe("RA", () => {
         expect(sentences(tree("di de ja ra a mo"))).toEqual(["Erased Invalid:di de ja", "A Sentence"]);
     });
 
-    it("keeps the postfixes of PO", () => {
+    it("erases PO and its postfixes before the first sentence of the paragraph", () => {
         const [paragraph] = tree("po de mi ra a mo").paragraphs;
-        expect(paragraph.starter.post).toHaveLength(1);
-        expect(sentences({ paragraphs: [paragraph] })).toEqual(["Erased Invalid:", "A Sentence"]);
-        expect(sentences(tree("po de ra a mo"))).toEqual(["Erased Invalid:de", "A Sentence"]);
+        expect(paragraph.starter).toBeUndefined();
+        expect(sentences({ paragraphs: [paragraph] })).toEqual(["Erased Invalid:de mi", "A Sentence"]);
+        expect(paragraph.sentences[0].starter).toMatchObject({ family: "PO", word: "po" });
+        expect(paragraph.sentences[0].starter.post).toBeUndefined();
+        expect(sentences(tree("po ra a mo"))).toEqual(["Erased Invalid:", "A Sentence"]);
+        expect(sentences(tree("poi de ra a mo"))).toEqual(["Erased Invalid:de", "A Sentence"]);
+    });
+
+    it("erases PO and its postfixes left open by an error", () => {
+        expect(sentences(tree("po de pe e mian bjan du je ra a mo"))).toEqual(["Erased Invalid:de pe e mian bjan du je", "A Sentence"]);
+        expect(sentences(tree("po de ze de co ra a mo"))).toEqual(["Erased Invalid:de ze de co", "A Sentence"]);
+    });
+
+    it("leaves the sentence erased with PO in the paragraph before", () => {
+        const { paragraphs } = tree("po a mi po de mi ra a mo");
+        expect(paragraphs).toHaveLength(1);
+        expect(paragraphs[0].starter).toMatchObject({ word: "po" });
+        expect(sentences({ paragraphs })).toEqual(["A Sentence", "Erased Invalid:de mi", "A Sentence"]);
+    });
+
+    it("keeps PO when its first sentence started", () => {
+        const { paragraphs } = tree("a mo po a mi ra a mo");
+        expect(paragraphs).toHaveLength(2);
+        expect(sentences({ paragraphs: [paragraphs[1]] })).toEqual(["Erased A Sentence", "A Sentence"]);
+    });
+
+    it("needs the starter after an erased PO, unless PO starts a paragraph", () => {
+        expect(read("a mo po ra mi").kind).toBe("error");
+        expect(tree("a mo po ra po mi").paragraphs).toHaveLength(2);
     });
 });
 

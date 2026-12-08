@@ -130,6 +130,26 @@ export class TextFrame extends Frame<TextFrame> {
         return this.withSentence(node).with({ awaiting: undefined, open: undefined, afterErasure: true });
     }
 
+    // The PO word of a paragraph whose first sentence has not started, without its postfixes.
+    get paragraphStart(): WordNode | undefined {
+        const paragraph = last(this.paragraphs);
+        if (defined(this.open) || missing(paragraph?.starter) || paragraph.sentences.length > 0) return undefined;
+        const { post: _, ...starter } = paragraph.starter;
+        return starter;
+    }
+
+    // A PO word and the postfixes after it, `rest`, erased by RA before any sentence: an invalid
+    // sentence at the end of the paragraph before, or of a first paragraph without PO.
+    erasedParagraphStart(rest: string, eraser: string): TextFrame {
+        const starter = this.paragraphStart ?? fail("RA without a paragraph start to erase", this.at);
+        const node = { kind: "Erased Invalid", starter, rest, eraser };
+        const before = this.paragraphs.slice(0, -1);
+        const paragraph = last(before) ?? { sentences: [] };
+        const updated = { ...paragraph, sentences: [...paragraph.sentences, node] };
+        const paragraphs = before.length > 0 ? replaceLast(before, updated) : [updated];
+        return this.with({ paragraphs, awaiting: undefined, open: undefined, afterErasure: true });
+    }
+
     // Text that is not grammatical, in a quote or a parenthetical, closed by CAI or DAI.
     withGibberish(content: string, error: string): TextFrame {
         return this.withSentence({ kind: "Gibberish", content, error }).with({ awaiting: undefined, open: undefined });
