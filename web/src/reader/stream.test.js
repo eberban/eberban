@@ -100,7 +100,8 @@ describe("streaming: next families", () => {
     });
 
     it("names what spelling and foreign quotes read", () => {
-        expect(start().feed("a mi ce").next()).toEqual(["syllable", "CEI"]);
+        // CEI only after a syllable: a spelling quote needs at least one unit.
+        expect(start().feed("a mi ce").next()).toEqual(["syllable"]);
         expect(start().feed("a mi ce ti").next()).toEqual(["syllable", "CEI"]);
         expect(start().feed("a mi co").next()).toEqual(["raw text"]);
         expect(start().feed("a mi co [foo").next()).toEqual(["raw text"]);
@@ -111,5 +112,26 @@ describe("streaming: next families", () => {
         expect(start().feed("a mi dai ").next()).toEqual(["RA"]);
         expect(start().feed("a mi dai").next()).toEqual(["RA"]);
         expect(start().feed("a mi ca mi kkk ").next()).toEqual(["RA", "CAI"]);
+    });
+
+    it("lists only what ends gibberish in a spelling or foreign quote", () => {
+        expect(start().feed("a mi ce kkk").next()).toEqual(["RA"]);
+        expect(start().feed("a mi da ce bdan").next()).toEqual(["RA", "DAI"]);
+        expect(start().feed("a co bad").next()).toEqual(["RA"]);
+        expect(start().feed("a mi ca co bad").next()).toEqual(["RA", "CAI"]);
+    });
+
+    it("lists DI after DU", () => {
+        expect(start().feed("a mi du").next()).toEqual(["DI"]);
+    });
+
+    // Reading: either a word can follow, or the text may end here.
+    it("fails at the word that breaks a rule, not one word later", () => {
+        for (const text of ["a pe mian bu pei", "a pe bu bi pei", "a mi ja to jo", "a mi ja", "a mi jo ji", "a mi to jo jo"]) {
+            const state = start().feed(`${text} `);
+            expect(state.status.kind, text).toBe("gibberish");
+        }
+        expect(start().feed("a mi ja to").next()).toEqual(["RA"]);
+        expect(start().feed("a mi jo to ja to").next()).toEqual(expect.arrayContaining(["TI", "JE", "JI"]));
     });
 });

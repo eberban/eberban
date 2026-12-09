@@ -91,18 +91,21 @@ export class ReaderState {
 
     // The families that can start the next word, after a space: those whose example word keeps
     // the text reading. Metadata (DI, DU) is held until the word after it, so it is tried before
-    // each family found. RA, accepted anywhere, is listed only in gibberish, which it always ends;
-    // it is not tried, as it waits for the word after it. A spelling quote reads syllables until
-    // CEI, and a foreign quote raw text: no family is tried there.
+    // each family found; after DU, which only DI may follow, before every family. RA, accepted
+    // anywhere, is listed only in gibberish, which it always ends; it is not tried, as it waits
+    // for the word after it. A spelling quote reads syllables, then CEI, and a foreign quote raw
+    // text: no family is tried there.
     next(): string[] {
         // The space decides the pending tail, which may turn to gibberish.
         const spaced = this.feed(" ");
-        if (spaced.reader.mode === "spelling") return ["syllable", "CEI"];
-        if (spaced.reader.mode === "foreign") return ["raw text"];
         const keepsReading = (example: string) => spaced.feed(`${example} `).status.kind === "reading";
+        const inGibberish = spaced.status.kind === "gibberish";
+        if (!inGibberish && spaced.reader.mode === "spelling") return keepsReading("cei") ? ["syllable", "CEI"] : ["syllable"];
+        if (!inGibberish && spaced.reader.mode === "foreign") return ["raw text"];
         const found = NEXT_EXAMPLES.filter(([, example]) => keepsReading(example));
         const families = found.map(([family]) => family);
-        if (spaced.status.kind === "gibberish") return ["RA", ...families];
+        if (inGibberish) return ["RA", ...families];
+        if (found.length === 0) return NEXT_EXAMPLES.some(([, example]) => keepsReading(`di ${example}`)) ? ["DI"] : [];
         if (found.some(([, example]) => keepsReading(`di ${example}`))) families.push("DI", "DU");
         return families;
     }

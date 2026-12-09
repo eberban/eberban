@@ -14,6 +14,8 @@ import type { Node, Token, WordNode } from "../tokens.ts";
 
 type Awaiting = "post" | "first" | "item";
 
+const NO_VERB = "A chain must contain at least one (non erased) verb";
+
 export class EnumFrame extends Frame<EnumFrame> {
     readonly start?: WordNode;
     readonly form?: "compact" | "full";
@@ -40,19 +42,22 @@ export class EnumFrame extends Frame<EnumFrame> {
             return this.push(new DefinitionFrame(), { form: "full", awaiting: "first" });
         }
 
-        if (isWord(token, "PEI")) return this.consume({ end: particleNode(token) });
+        if (isWord(token, "PEI")) {
+            if (this.noChain) return fail(NO_VERB, token.span);
+            return this.consume({ end: particleNode(token) });
+        }
 
         if (this.form === "compact") {
             if (isWord(token, "BU")) return fail("BU can only appear once, right after PE, in a compact enumeration", token.span);
             if (isWord(token, "BI") && missing(this.negation)) return this.consume({ negation: particleNode(token) });
             if (isWord(token, "SI") || startsVerb(token)) return this.push(new ChainFrame({ single: true }), { awaiting: "item" });
-            if (defined(this.negation)) return fail("A chain must contain at least one (non erased) verb", token.span);
+            if (defined(this.negation)) return fail(NO_VERB, token.span);
             return refuse();
         }
 
         if (isWord(token, "BU")) {
             // The BU before has no chain.
-            if (defined(this.sep)) return fail("A chain must contain at least one (non erased) verb", token.span);
+            if (defined(this.sep)) return fail(NO_VERB, token.span);
             return this.consume({ sep: particleNode(token) });
         }
         if (defined(this.sep)) return this.push(new ChainFrame({ single: false }), { awaiting: "item" });
@@ -87,9 +92,13 @@ export class EnumFrame extends Frame<EnumFrame> {
         return missing(this.end);
     }
 
+    // A PE with nothing after it, a BI with no step, or a BU with no chain.
+    private get noChain(): boolean {
+        return missing(this.form) || defined(this.negation) || (this.form === "full" && defined(this.sep));
+    }
+
     close(): Node {
-        const noChain = missing(this.form) || defined(this.negation) || (this.form === "full" && defined(this.sep));
-        if (noChain) return fail("A chain must contain at least one (non erased) verb", this.at);
+        if (this.noChain) return fail(NO_VERB, this.at);
         const end = this.end ?? elided("PEI", "pei");
         if (this.form === "compact") return { start: this.start, sep: this.sep, items: this.items, end };
         if (defined(this.args)) return { start: this.start, args: this.args, items: this.items, end };

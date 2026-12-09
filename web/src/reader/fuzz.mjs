@@ -51,12 +51,18 @@ function randomText() {
     return Array.from({ length: n }, () => words[rand(words.length)]).join(" ");
 }
 
+// Guided texts where the reader is reading, `next()` lists nothing and the text cannot end: a
+// rule broken by an earlier word is found only later.
+const deadEnds = [];
+
 function guidedText() {
     const n = 1 + rand(12);
     const parts = [];
     let state = start();
     for (let i = 0; i < n; i++) {
-        const families = state.next().filter(f => f in byFamily);
+        const next = state.next();
+        if (i > 0 && state.status.kind === "reading" && next.length === 0 && state.end().kind === "error") deadEnds.push(parts.join(" "));
+        const families = next.filter(f => f in byFamily);
         const pool = rand(10) === 0 || families.length === 0 ? words : byFamily[families[rand(families.length)]];
         const word = pool[rand(pool.length)];
         state = state.feed(i === 0 ? word : ` ${word}`);
@@ -97,3 +103,4 @@ function sortKeys(x) {
 console.log("both parsed:", both);
 for (const [k, v] of Object.entries(decided).sort((a, b) => b[1] - a[1])) console.log(v, "decided:", k);
 for (const [k, v] of Object.entries(kinds).sort((a, b) => b[1] - a[1])) console.log(v, k, "\n    ", examples[k].join(" | "));
+if (deadEnds.length > 0) console.log(deadEnds.length, "dead ends: reading, nothing next, cannot end", "\n    ", [...new Set(deadEnds)].slice(0, 8).join(" | "));

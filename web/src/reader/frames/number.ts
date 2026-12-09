@@ -22,6 +22,8 @@ interface Part {
 
 const PART_ORDER: PartKind[] = ["base", "int", "fract", "repeat", "magn"];
 const PART_SEPARATORS: Record<string, PartKind> = { JO: "fract", JA: "repeat", JE: "magn" };
+const REPEAT_WITHOUT_FRACT = "Repeating digits can only appear in a fractional part (started with JO)";
+const PART_ORDER_ERROR ="Numbers parts must follow order [base JU int JO fract JA repeat JE magn JI] without duplicates";
 
 export class NumberFrame extends Frame<NumberFrame> {
     readonly parts: Part[] = [];
@@ -49,11 +51,15 @@ export class NumberFrame extends Frame<NumberFrame> {
         const separated = PART_SEPARATORS[token.family];
         if (defined(separated)) {
             this.checkDigits(token.span);
+            if (defined(current) && PART_ORDER.indexOf(separated) <= PART_ORDER.indexOf(current.kind)) fail(PART_ORDER_ERROR, token.span);
+            if (separated === "repeat" && current?.kind !== "fract") fail(REPEAT_WITHOUT_FRACT, token.span);
             return this.consume({ parts: [...this.parts, { kind: separated, sep: particleNode(token), value: [] }], span });
         }
         if (isWord(token, "JI")) {
             if (missing(current)) return fail("JI cannot be used alone, must be preceded by at least one number part", token.span);
             this.checkDigits(token.span);
+            // JI ends the number: what close() would refuse fails here, not at the word after.
+            this.checkComplete();
             return this.consume({ end: particleNode(token) });
         }
         return this.refuseAfter(token);
@@ -77,28 +83,31 @@ export class NumberFrame extends Frame<NumberFrame> {
     }
 
     close(): Node {
+        this.checkComplete();
+        const end = this.end ?? elided("JI", "jie");
+        let value: Node = {};
+        for (const part of this.parts) value = { ...value, [part.kind]: partNode(part), end };
+        return { kind: "Number", value };
+    }
+
+    private checkComplete(): void {
         this.checkDigits(this.span);
         let last = -1;
         for (const part of this.parts) {
             const order = PART_ORDER.indexOf(part.kind);
-            if (order <= last) fail("Numbers parts must follow order [base JU int JO fract JA repeat JE magn JI] without duplicates", this.span);
+            if (order <= last) fail(PART_ORDER_ERROR, this.span);
             last = order;
         }
 
         const part = (kind: PartKind) => this.parts.find(p => p.kind === kind);
         const has = (kind: PartKind) => defined(part(kind));
         if (!has("fract") && has("repeat")) {
-            fail("Repeating digits can only appear in a fractional part (started with JO)", this.span);
+            fail(REPEAT_WITHOUT_FRACT, this.span);
         }
         const fractDigits = (part("fract")?.value.length ?? 0) > 0;
         if (!has("int") && !fractDigits && !has("repeat") && !has("magn")) {
             fail("Cannot specify a number without digits.\nProvide an integer part, a fractional part (with JO) or a magnitude (with JE)", this.span);
         }
-
-        const end = this.end ?? elided("JI", "jie");
-        let value: Node = {};
-        for (const part of this.parts) value = { ...value, [part.kind]: partNode(part), end };
-        return { kind: "Number", value };
     }
 }
 
