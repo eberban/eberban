@@ -23,13 +23,13 @@ additional-js = [
     "res/audiobtn.js"
 ]
 
-[preprocessor.regex-replacer]
-command="mdbook-regex-replacer"
+[preprocessor.replace]
+command="node replace.mjs"
 
-[[preprocessor.regex-replacer.items]]
-regex="```gloss(\r\n|\r|\n)(?P<content>(?s:.)*?)(\r\n|\r|\n)```"
-rep="<div data-gloss>\n\n${content}\n</div>"
+[[preprocessor.replace.items]]
+regex='```gloss(\r\n|\r|\n)(?<content>[\s\S]*?)(\r\n|\r|\n)```'
+rep="<div data-gloss>\n\n$<content>\n</div>"
 
-[[preprocessor.regex-replacer.items]]
-regex="<spoiler>(\r\n|\r|\n)(?P<title>(?s:.)*?)(\r\n|\r|\n)-{2,}(\r\n|\r|\n)(?P<content>(?s:.)*?)(\r\n|\r|\n)</spoiler>"
-rep="<details><summary>\n\n${title}\n</summary><div>\n\n${content}\n</div></details>"
+[[preprocessor.replace.items]]
+regex='<spoiler>(\r\n|\r|\n)(?<title>[\s\S]*?)(\r\n|\r|\n)-{2,}(\r\n|\r|\n)(?<content>[\s\S]*?)(\r\n|\r|\n)</spoiler>'
+rep="<details><summary>\n\n$<title>\n</summary><div>\n\n$<content>\n</div></details>"

@@ -12,15 +12,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Cache Rust binaries
-        id: cache-rust
-        uses: actions/cache@v5
-        with:
-          path: ~/.cargo/bin/*
-          # This key must be changed every time a new Rust binary is added.
-          key: ${{runner.os}}-rust
+        uses: actions/checkout@v7
 
       - name: Install mdbook
         run: |
@@ -35,17 +27,11 @@ jobs:
           unzip linkcheck.zip
           cd ..
 
-      - name: Install mdbook-regex-replacer
-        if: steps.cache-rust.outputs.cache-hit != 'true'
-        uses: actions-rs/install@v0.1
-        with:
-          crate: mdbook-regex-replacer
-          version: latest
-          use-tool-cache: true
-
       - name: Build refgram book
+        # The book's preprocessor command is relative to the book folder.
+        working-directory: books/refgram
         run: |
-          mdbook build books/refgram
+          mdbook build
 
       - name: Build new_course book
         run: |
