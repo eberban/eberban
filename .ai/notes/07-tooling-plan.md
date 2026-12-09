@@ -184,7 +184,10 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      families and timings), and the parse corpus. `node src/reader/fuzz.mjs` lists divergences
      on random texts; with `guided`, each word is a random word of a family `next()` lists,
      except one in ten from all words. The divergence checks recognize particles by family,
-     never by a single word of it.
+     never by a single word of it. The decided differences that can be removed from a tree (the
+     TI word of a digit, the spaces and hesitations at the ends of an erased text, the PEG's
+     postfix posted twice) are removed from both trees before they are compared, so that they
+     hide no other difference; the other decided differences are checked on the trees left.
    - Intended as is, not PEG artifacts to simplify away (mia, 2026-12-01):
      - The tree shape, elided particle nodes included. mia, paraphrased: the tree was designed by
        hand to be readable, much better than the PEG's raw output, and other tools consume it;

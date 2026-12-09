@@ -204,20 +204,22 @@ function splitsErasure(node) {
     return Object.values(node).some(splitsErasure);
 }
 
-// Whether a postfix list holds a postfix whose own last postfix is the next one in the list: a PEG
-// bug, where a cached result is mutated.
-function postsTwice(node) {
-    if (Array.isArray(node)) return node.some(postsTwice);
-    if (typeof node !== "object" || node === null) return false;
-    if (Array.isArray(node.post)) {
-        const twice = node.post.some((p, i) => {
-            const inner = p?.verb?.post;
-            const next = node.post[i + 1];
-            return Array.isArray(inner) && next !== undefined && JSON.stringify(inner.at(-1)) === JSON.stringify(next);
-        });
-        if (twice) return true;
-    }
-    return Object.values(node).some(postsTwice);
+// The tree without the postfixes posted twice: a postfix whose own last postfix is the next one in
+// the list, a PEG bug where a cached result is mutated, loses that last postfix.
+function withoutDoublePosts(node) {
+    if (Array.isArray(node)) return node.map(withoutDoublePosts);
+    if (typeof node !== "object" || node === null) return node;
+    const copy = Object.fromEntries(Object.entries(node).map(([key, value]) => [key, withoutDoublePosts(value)]));
+    if (!Array.isArray(copy.post)) return copy;
+    copy.post = copy.post.map((p, i) => {
+        const inner = p?.verb?.post;
+        const next = copy.post[i + 1];
+        if (!Array.isArray(inner) || next === undefined || JSON.stringify(inner.at(-1)) !== JSON.stringify(next)) return p;
+        const { post: _, ...verb } = p.verb;
+        const kept = inner.slice(0, -1);
+        return { ...p, verb: kept.length > 0 ? { ...verb, post: kept } : verb };
+    });
+    return copy;
 }
 
 // Whether a FI bind is negated by BI: the PEG takes the BI into the chain inside the bind before,
@@ -265,8 +267,36 @@ const UNCLOSED_PARENTHETICAL = "Unclosed parenthetical (missing dai)";
 const UNMATCHED_CLOSER = /^There is no \w+ scope still open for this \w+ to attach to/;
 const NUMBER_ORDER = "Numbers parts must follow order";
 
+// Decided differences that can be removed from the trees: each turns the PEG's tree and the
+// reader's into the same form.
+const REMOVABLE = [
+    { reason: "a digit carries its TI word", peg: tree => tree, reader: withoutDigitWords },
+    { reason: "an erased text keeps the characters read as spaces and the hesitations at its ends", peg: withTrimmedRests, reader: withTrimmedRests },
+    { reason: "the PEG posts an interjection twice", peg: withoutDoublePosts, reader: tree => tree },
+];
+
 // The reason the reader differs from the PEG on this text, or undefined when it must not differ.
+// When both build a tree, the removable differences are removed from both first: the trees left
+// must be the same, or differ by a structural reason.
 export function decidedDivergence(text, peg, result) {
+    if (peg.tree === undefined || result.kind !== "tree") return structuralDivergence(text, peg, result);
+    let pegTree = peg.tree;
+    let tree = result.tree;
+    const removed = [];
+    for (const { reason, peg: fromPeg, reader: fromReader } of REMOVABLE) {
+        const cleanPeg = fromPeg(pegTree);
+        const clean = fromReader(tree);
+        if (sortedJson(cleanPeg) !== sortedJson(pegTree) || sortedJson(clean) !== sortedJson(tree)) removed.push(reason);
+        pegTree = cleanPeg;
+        tree = clean;
+    }
+    if (removed.length === 0) return structuralDivergence(text, peg, result);
+    if (sortedJson(pegTree) === sortedJson(tree)) return removed[0];
+    return structuralDivergence(text, { ...peg, tree: pegTree }, { ...result, tree });
+}
+
+// The reason the reader differs from the PEG by a difference that cannot be removed from the trees.
+function structuralDivergence(text, peg, result) {
     if (result.kind === "tree" && startsWithFamily(text, "RA")) return "RA at the start of the text erases nothing";
     if (result.kind === "tree" && hasGibberish(result.tree)) return "quotes and parentheticals keep the text they cannot read";
     if (result.kind === "tree" && result.warnings.some(w => EMPTY_QUOTE_NOT_CLOSED.test(w.message))) return "an empty quote is written ca cai";
@@ -292,7 +322,6 @@ export function decidedDivergence(text, peg, result) {
         if (hasFamilyPair(text, "CA", ELIDES_CAI)) return "an empty quote is written ca cai";
         return undefined;
     }
-    if (result.kind === "tree" && postsTwice(peg.tree)) return "the PEG posts an interjection twice";
     if (result.kind === "tree" && hasWideNegation(peg.tree) && riErasures(peg.tree) < riErasures(result.tree)) return "the PEG drops a chain erased by RI before BI";
     if (result.kind === "error" && result.message === UNCLOSED_EMPTY_QUOTE) return "an empty quote is written ca cai";
     // The PEG erased text that opens a quote or parenthetical: RA was read inside it.
@@ -318,11 +347,5 @@ export function decidedDivergence(text, peg, result) {
     if (result.kind === "error" && result.message === UNCLOSED_SPELLING && hasFamily(text, "RA")) return "RA is a syllable in a spelling quote";
     if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && hasFamily(text, "RA")) return "RA in a parenthetical erases inside it only";
     if (result.kind === "error" && result.message === UNCLOSED_FOREIGN) return "an unclosed foreign quote leaves the text unfinished";
-    if (result.kind === "tree" && sortedJson(withTrimmedRests(result.tree)) === sortedJson(withTrimmedRests(peg.tree)) && sortedJson(result.tree) !== sortedJson(peg.tree)) {
-        return "an erased text keeps the characters read as spaces and the hesitations at its ends";
-    }
-    if (result.kind === "tree" && /[0-9]/.test(text) && sortedJson(withoutDigitWords(result.tree)) === sortedJson(peg.tree)) {
-        return "a digit carries its TI word";
-    }
     return undefined;
 }
