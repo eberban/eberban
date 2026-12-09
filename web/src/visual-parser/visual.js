@@ -690,7 +690,7 @@ function renderVerbContent(verb, color, extra, depthStyle) {
     if (verb.kind === "Spelling Quote") return renderSpellingQuote(verb, extra, depthStyle);
     if (verb.kind === "GrammaticalQuote") return renderGrammaticalQuote(verb, extra, depthStyle);
     if (verb.kind === "ForeignQuote") return renderForeignQuote(verb, extra, depthStyle);
-    if (verb.kind === "Foreign Quote") return wordBox(verb.particle, "vbox-quote", extra, depthStyle);
+    if (verb.kind === "Foreign Quote") return renderLoneForeignQuote(verb, extra, depthStyle);
     return wordBox(verb, color, extra, depthStyle);
 }
 
@@ -845,6 +845,14 @@ function renderForeignQuote(verb, extra, depthStyle) {
         + `<div class="vbox-compound-parts">${parts}</div>`
         + `<span class="vbox-word-family">QUOTE</span>`
         + `</div>`;
+}
+
+// A COI alone, with the annotations of the quote on its box.
+function renderLoneForeignQuote(verb, extra, depthStyle) {
+    let pre = [...(verb.particle.pre ?? []), ...(verb.pre ?? [])];
+    let post = [...(verb.particle.post ?? []), ...(verb.post ?? [])];
+    let node = { ...verb.particle, pre: pre.length ? pre : undefined, post: post.length ? post : undefined };
+    return wordBox(node, "vbox-quote", extra, depthStyle);
 }
 
 function renderCompound(verb, extra, depthStyle, nested) {

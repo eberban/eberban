@@ -113,7 +113,10 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      the text unfinished: an error for the whole text, never gibberish, even inside a quote. Its
      raw content is not read as words, so a `ra` in it erases nothing. The PEG turns the text
      from `co` to erased invalid text at such a `ra`. mia, paraphrased (2026-12-01): a closer
-     missing well after the start must not retroactively invalidate the `co`.
+     missing well after the start must not retroactively invalidate the `co`. The same holds in
+     a closed foreign quote: when the sentence fails later and RA erases it, the PEG erases only
+     up to a `ra` inside the quote, the reader erases the whole sentence (`a co mi[a]mo [ ra ]
+     mi[x]mi ci ra`). mia (2026-12-09): yes, a `ra` inside a closed foreign quote stays raw text.
    - A digit is strictly equivalent to its TI word (`3` is `to`), as if that word had been
      written, delimited on both sides; the digit node carries `word` next to `symbol`, which
      keeps the written form for display. PA resumes `3` with `to` and the reverse. Not inside

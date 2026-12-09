@@ -76,7 +76,11 @@ function wordsByFamily() {
     if (pools !== undefined) return pools;
     const vowels = [..."aeiou"];
     const particles = [..."bcdfgjklmnprstvz"].flatMap(c => vowels.flatMap(v => ["", ...vowels, ...vowels.map(w => `h${w}`)].map(end => c + v + end)));
-    pools = {};
+    // Inside a spelling quote and a foreign quote, `next()` lists `syllable` and `raw text`.
+    pools = {
+        syllable: ["a", "ui", "ti", "ke", "bja", "spe", "ra"],
+        "raw text": ["[foo bar]", "[x]", "mi[x]mi", "[ ra ]", "bar[a ] b ]bar"],
+    };
     for (const entry of FUZZ_WORDS) (pools[familyOf(entry)] ??= []).push(entry);
     for (const form of particles) {
         const result = readUnit(form, 0, true);

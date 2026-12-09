@@ -71,6 +71,23 @@ function erasedRest(node, test) {
     return Object.values(node).some(n => erasedRest(n, test));
 }
 
+// Whether the text of some quote starts with text erased as invalid that passes `test`.
+function quoteStartsErased(node, test) {
+    if (Array.isArray(node)) return node.some(n => quoteStartsErased(n, test));
+    if (typeof node !== "object" || node === null) return false;
+    const first = node.kind === "GrammaticalQuote" ? node.text?.paragraphs?.[0]?.sentences?.[0] : undefined;
+    if (first?.kind === "Erased Invalid" && test(first.rest)) return true;
+    return Object.values(node).some(n => quoteStartsErased(n, test));
+}
+
+// Whether some text erased as invalid outside every quote passes `test`.
+function erasedRestOutsideQuotes(node, test) {
+    if (Array.isArray(node)) return node.some(n => erasedRestOutsideQuotes(n, test));
+    if (typeof node !== "object" || node === null || node.kind === "GrammaticalQuote") return false;
+    if (node.kind === "Erased Invalid" && test(node.rest)) return true;
+    return Object.values(node).some(n => erasedRestOutsideQuotes(n, test));
+}
+
 // The nodes of text erased as invalid, in text order.
 function erasedNodes(node, found = []) {
     if (Array.isArray(node)) {
@@ -140,13 +157,16 @@ function hasWideNegation(node) {
     return node.wide_negation !== undefined || Object.values(node).some(hasWideNegation);
 }
 
-// The tree with the characters read as spaces trimmed from each erased text.
+// The characters read as spaces and the hesitations (n alone) at the start and at the end of a text.
+const SPACE_ENDS = /^(?:[^a-z0-9-]+|n+(?![a-z0-9-]))+|(?:[^a-z0-9-]+|(?<![a-z0-9-])n+)+$/gi;
+
+// The tree with the characters read as spaces and the hesitations trimmed from each erased text.
 function withTrimmedRests(node) {
     if (Array.isArray(node)) return node.map(withTrimmedRests);
     if (typeof node !== "object" || node === null) return node;
     const entries = Object.entries(node).map(([key, value]) => [key, withTrimmedRests(value)]);
     const trimmed = Object.fromEntries(entries);
-    if (node.kind === "Erased Invalid") trimmed.rest = node.rest.replace(/^[^a-z0-9-]+|[^a-z0-9-]+$/gi, "");
+    if (node.kind === "Erased Invalid") trimmed.rest = node.rest.replace(SPACE_ENDS, "");
     return trimmed;
 }
 
@@ -252,7 +272,8 @@ export function decidedDivergence(text, peg, result) {
     if (result.kind === "tree" && result.warnings.some(w => EMPTY_QUOTE_NOT_CLOSED.test(w.message))) return "an empty quote is written ca cai";
     if (result.kind === "tree" && erasedRest(result.tree, rest => hasFamilyAfter(rest, "CE", "RA"))) return "RA is a syllable in a spelling quote";
     if (result.kind === "error" && result.message.startsWith(NOT_SYLLABLE) && hasFamilyAfter(text, "CE", "RA")) return "RA is a syllable in a spelling quote";
-    if (result.kind === "tree" && peg.tree !== undefined && erasedRest(peg.tree, rest => startsWithFamily(rest, "CAI"))) return "an empty quote is written ca cai";
+    // The PEG read the CAI of `ca cai` as the first text of the quote, erased with it.
+    if (result.kind === "tree" && peg.tree !== undefined && quoteStartsErased(peg.tree, rest => startsWithFamily(rest, "CAI"))) return "an empty quote is written ca cai";
     if (result.kind === "tree" && result.warnings.some(w => w.message === RI_METADATA)) return "metadata before RI stays on the erased chain";
     if (peg.error !== undefined) {
         if (result.kind !== "tree") return undefined;
@@ -276,9 +297,20 @@ export function decidedDivergence(text, peg, result) {
     if (result.kind === "error" && result.message === UNCLOSED_EMPTY_QUOTE) return "an empty quote is written ca cai";
     // The PEG erased text that opens a quote or parenthetical: RA was read inside it.
     if (result.kind === "error" && erasedRest(peg.tree, rest => hasFamily(rest, "CA", "DA"))) return "RA never leaves a quote or parenthetical";
+    // The PEG elided CAI before a word from its family alone, then erased that word outside the
+    // quote; the reader keeps it in the quote, as no structure outside takes it.
+    if (result.kind === "tree" && hasFamily(text, "CA") && erasedRestOutsideQuotes(peg.tree, rest => ELIDES_CAI.includes(units(rest)[0]?.family))) {
+        return "a terminator is elided only when a structure above takes the word";
+    }
+    // The PEG, failing on the sentence, erased up to a RA inside a foreign quote that was closed
+    // after it.
+    if (result.kind === "tree" && erasedRest(peg.tree, rest => {
+        const alone = read(`a ${rest}`);
+        return alone.kind === "error" && alone.message === UNCLOSED_FOREIGN;
+    })) return "RA inside a foreign quote is raw text";
+    if (result.kind === "tree" && reopensQuote(peg.tree, result.tree)) return "a CAI that closed a quote stays its closer";
     if (result.kind === "tree" && splitsErasure(peg.tree)) return "RA erases the whole current sentence";
     if (result.kind === "tree" && erasesFailure(result.tree, NUMBER_ORDER)) return "RA erases a number with misordered parts";
-    if (result.kind === "tree" && reopensQuote(peg.tree, result.tree)) return "a CAI that closed a quote stays its closer";
     if (result.kind === "tree" && erasesQuotedGibberish(result.tree)) return "quotes and parentheticals keep the text they cannot read";
     if (result.kind === "tree" && erasesParagraphStart(result.tree)) return "RA on the first sentence of a paragraph erases its PO";
     if (result.kind === "tree" && erasesUnclosedPostfixes(peg.tree, result.tree)) return "RA erases postfixes no word closed";
@@ -287,7 +319,7 @@ export function decidedDivergence(text, peg, result) {
     if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && hasFamily(text, "RA")) return "RA in a parenthetical erases inside it only";
     if (result.kind === "error" && result.message === UNCLOSED_FOREIGN) return "an unclosed foreign quote leaves the text unfinished";
     if (result.kind === "tree" && sortedJson(withTrimmedRests(result.tree)) === sortedJson(withTrimmedRests(peg.tree)) && sortedJson(result.tree) !== sortedJson(peg.tree)) {
-        return "an erased text keeps the characters read as spaces at its ends";
+        return "an erased text keeps the characters read as spaces and the hesitations at its ends";
     }
     if (result.kind === "tree" && /[0-9]/.test(text) && sortedJson(withoutDigitWords(result.tree)) === sortedJson(peg.tree)) {
         return "a digit carries its TI word";
