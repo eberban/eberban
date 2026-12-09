@@ -100,6 +100,10 @@ interface Read<T> {
 
 const H_BETWEEN_VOWELS = "h can only appear between vowels";
 
+// Words are read recursively: longer runs of letters without a space are refused.
+const MAX_WORD_LENGTH = 200;
+const WORD_TOO_LONG = `Word too long (more than ${MAX_WORD_LENGTH} characters without a space)`;
+
 const HYPHEN_PRE_WORD = "Hyphen is not allowed at the start of a word";
 const HYPHEN_POST_WORD = "Hyphen is not allowed at the end of a word";
 const HYPHEN_AFTER_INITIAL = `Hyphen is not allowed after an initial pair or consonant.
@@ -146,9 +150,12 @@ class WordReader {
             if (defined(eraser)) return { unit: eraser.value, span: [start, eraser.end], spaceBefore: true };
         }
 
+        const written = this.writtenEnd(start);
+        if (written - start > MAX_WORD_LENGTH) return this.fail(WORD_TOO_LONG, start, written);
         const word = this.attempt(() => this.word(start));
         if (missing(word)) return this.fail(`"${this.chunk(start)}" is not a valid word`, start, this.chunkEnd(start));
-        return { unit: { kind: "word", word: word.value }, span: word.value.span, spaceBefore: spaces.space };
+        // A digit's node spans its symbol; the unit also spans a hyphen after it.
+        return { unit: { kind: "word", word: word.value }, span: [word.value.span[0], word.end], spaceBefore: spaces.space };
     }
 
     spellingUnit(pos: number): { unit: Unit; span: Span; spaceBefore: boolean } {
@@ -177,7 +184,8 @@ class WordReader {
             if (l?.letter !== expected) return undefined;
             end = l.end;
         }
-        return this.postWord(end) ? end : undefined;
+        const after = this.hyphenWarning(end, HYPHEN_POST_WORD, p => this.postWord(p));
+        return this.postWord(after) ? after : undefined;
     }
 
     // Spaces, and the hesitations (a lone n) between them. `space` is false when nothing was read.
@@ -503,12 +511,13 @@ class WordReader {
         const hyphen = this.src.hyphen(end);
         const size = this.src.letter(hyphen ?? end);
         if (size?.letter === "n" || size?.letter === "r") {
-            if (defined(hyphen)) this.warn("Hyphen is not allowed inside the EN/ER prefix of a compound", end, hyphen);
+            if (defined(hyphen)) this.fail("Hyphen is not allowed inside the EN/ER prefix of a compound", end, hyphen);
             if (this.src.letterIn(size.end, "i")) this.warn(`Use '${size.letter}e' instead of ${size.letter}i`, size.start, size.end);
             prefix += size.letter;
             end = size.end;
         }
-        end = this.hyphenWarning(end, "Hyphen is not allowed after the e/EN/ER prefix of a compound, you can use space instead");
+        const afterPrefix = this.src.hyphen(end);
+        if (defined(afterPrefix)) this.fail("Hyphen is not allowed after the e/EN/ER prefix of a compound, you can use space instead", end, afterPrefix);
 
         if (prefix.endsWith("r")) return this.compoundN(pos, prefix, end);
 
@@ -829,6 +838,13 @@ class WordReader {
     // Text from pos up to the next space, for error messages.
     private chunk(pos: number): string {
         return this.src.text.slice(pos, this.chunkEnd(pos));
+    }
+
+    // The end of the characters written from pos up to a space, in the text read so far.
+    private writtenEnd(pos: number): number {
+        let end = pos;
+        while (end < this.src.text.length && !this.src.isSpaceChar(end)) end++;
+        return end;
     }
 
     private chunkEnd(pos: number): number {

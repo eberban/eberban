@@ -43,6 +43,8 @@ export function readForeign(text: string, pos: number, final: boolean): ForeignR
     }
 
     for (let close = text.indexOf("]", after + 1); close !== -1; close = text.indexOf("]", close + 1)) {
+        // The delimiter is written right after the `]`: anything else there keeps the `]` in the content.
+        if (close + 1 < text.length && src.isSpaceChar(close + 1)) continue;
         const end = readUnit(text, close + 1, final);
         if (end.kind === "pending") return end;
         if (end.kind !== "unit" || end.span[0] !== close + 1 || end.unit.kind !== "word") continue;

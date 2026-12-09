@@ -276,8 +276,7 @@ const ERASED_NEEDS_STARTER = "After erasing a sentence with RA, the following se
 const UNCLOSED_SPELLING = "Unclosed spelling quote (missing cei)";
 const NOT_SYLLABLE = "Expected a syllable, or CEI to close the spelling quote";
 const UNCLOSED_FOREIGN = "Unclosed foreign quote (missing ])";
-const FOREIGN_WITHOUT_CONTENT = "CO must be followed by [ or by a delimiter word and [";
-const UNCLOSED_PARENTHETICAL = "Unclosed parenthetical (missing dai)";
+const COMPOUND_PREFIX_HYPHEN = /^Hyphen is not allowed (inside the EN\/ER prefix|after the e\/EN\/ER prefix) of a compound/;const UNCLOSED_PARENTHETICAL = "Unclosed parenthetical (missing dai)";
 const UNMATCHED_CLOSER = /^There is no \w+ scope still open for this \w+ to attach to/;
 const NUMBER_ORDER = "Numbers parts must follow order";
 
@@ -348,10 +347,12 @@ function structuralDivergence(text, peg, result) {
         return "a terminator is elided only when a structure above takes the word";
     }
     // The PEG, failing on the sentence, erased up to a RA inside a foreign quote that was closed
-    // after it: the text it erased opens a foreign quote, before or after its `[`.
-    if (result.kind === "tree" && erasedRest(peg.tree, rest => {
+    // after it: the text it erased opens a foreign quote, before or after its `[`. The reader
+    // reads the sentence on, to its end or to an error of its own.
+    if (peg.tree !== undefined && erasedRest(peg.tree, rest => {
+        if (units(rest).at(-1)?.family === "CO") return true;
         const alone = read(`a ${rest}`);
-        return alone.kind === "error" && (alone.message === UNCLOSED_FOREIGN || alone.message === FOREIGN_WITHOUT_CONTENT);
+        return alone.kind === "error" && alone.message === UNCLOSED_FOREIGN;
     })) return "RA inside a foreign quote is raw text";
     if (result.kind === "tree" && reopensQuote(peg.tree, result.tree)) return "a CAI that closed a quote stays its closer";
     if (result.kind === "tree" && splitsErasure(peg.tree)) return "RA erases the whole current sentence";
@@ -363,5 +364,11 @@ function structuralDivergence(text, peg, result) {
     if (result.kind === "error" && result.message === UNCLOSED_SPELLING && hasFamily(text, "RA")) return "RA is a syllable in a spelling quote";
     if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && hasFamily(text, "RA")) return "RA in a parenthetical erases inside it only";
     if (result.kind === "error" && result.message === UNCLOSED_FOREIGN) return "an unclosed foreign quote leaves the text unfinished";
+    // The PEG's hyphen handling: it reads words the morphology refuses.
+    if (result.kind === "error" && COMPOUND_PREFIX_HYPHEN.test(result.message)) return "a hyphen is refused in or right after a compound prefix";
+    if (result.kind === "error" && /is not a valid word inside a compound/.test(result.message) && /(^|[^a-z])en[a-z]/i.test(text)) {
+        return "enXX always reads the compound prefix en";
+    }
+    if (result.kind === "error" && /-[nlr]/i.test(text)) return "a root never starts with a sonorant, even after a hyphen";
     return undefined;
 }

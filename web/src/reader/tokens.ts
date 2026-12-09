@@ -78,10 +78,19 @@ export function particleNode(token: WordToken): WordNode {
     return { ...token.node, pre: token.pre };
 }
 
+// Refused by the word after it: the error is on the metadata.
 export class MisplacedMetadata extends ReadError {
     constructor(token: WordToken) {
-        super(`Metadata (DI) cannot be attached to ${token.family}`, token.span);
+        super(`${token.family} cannot carry this metadata (DI) here`, metadataSpan(token.pre) ?? token.span);
     }
+}
+
+// From the first metadata particle to the last one.
+export function metadataSpan(pre: Metadata[]): Span | undefined {
+    const [first] = pre;
+    const end = pre[pre.length - 1]?.meta.span[1];
+    if (missing(first) || missing(end)) return undefined;
+    return [(first.scope ?? first.meta).span[0], end];
 }
 
 // Families whose particle may carry interjections and parentheticals written after it.

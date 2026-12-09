@@ -105,6 +105,10 @@ function clusterTexts() {
     return texts;
 }
 
+// Morphology the reader refuses where the PEG reads with a warning (note 07): a hyphen inside or
+// right after a compound prefix.
+const REFUSED_BY_READER = /^Hyphen is not allowed (inside the EN\/ER prefix|after the e\/EN\/ER prefix) of a compound/;
+
 function compare(text) {
     const peg = pegResult(text);
     const read = readAll(text);
@@ -116,6 +120,7 @@ function compare(text) {
     }
     const words = pegWords(peg.tree);
     if (words === undefined) return;
+    if (read.error !== undefined && REFUSED_BY_READER.test(read.error)) return;
     expect(read.error, "no error").toBeUndefined();
     expect(read.words).toEqual(words);
     // The PEG also keeps warnings from readings it tried and abandoned, so it may report more. The

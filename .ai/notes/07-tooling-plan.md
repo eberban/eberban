@@ -181,10 +181,28 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
    - A word fails where it breaks a rule, not at a later word: while the reader is reading,
      either some word can follow or the text may end there. So PEI after a BU with no item,
      a number part out of order, JA without JO, and an incomplete number at JI fail at that
-     word. DI and DU, held until the word they attach to, fail at once when no word can carry
-     them there (`No word can carry this metadata (DI) here`), found by trying one example word
-     per family as `next()` does. A digit is decided at its last character: the warning for a
-     `/`, `+` or `*` after it is given when that symbol is read, on the symbol.
+     word. The one exception is metadata: DI and DU are held until the word they attach to, and
+     that word refuses them when it cannot carry them, with the error on the metadata
+     (`MI cannot carry this metadata (DI) here`); nothing is tried at the DI. mia (2026-12-09,
+     translated): detect the problem at the next word, but give the error with a span on the DI
+     before. A digit is decided at its last character: the warning for a `/`, `+` or `*` after
+     it is given when that symbol is read, on the symbol.
+   - Limits, each an error on the word that passes it: 1000 open frames (nesting), 1000 steps in
+     a chain, 200 characters without a space. mia (2026-12-09, translated): beyond that the sentences are
+     not possible; a clean error for a too deeply nested sentence is enough.
+   - In a foreign quote with a delimiter, the delimiter closing it is the word right after a `]`,
+     with no space between them; a `]` followed by anything else is content.
+   - A hyphen after a digit (warned as a minus sign), or after the CEI closing a spelling quote,
+     ends the word with a warning, as after any other word. The PEG reads them the same way.
+   - Compounds: `e`, `en` and `er` are prefixes, `enXX` always reads `en` then `XX`, `e niXX`
+     reads `e` then the particle `ni`. Inside a compound, `u` starts a borrowing (which may end
+     with a sonorant), a freeform variable (`i`) is not allowed, and a hyphen right after the
+     prefix is refused. So `a enul mian` is an `en` compound with two words, `ul` and `mian`,
+     where `en` needs three: an error. The PEG reads `nul`, `nil`, `nihu` as particles and
+     accepts a hyphen before a sonorant (`a -noun`, `a e-nil mian`): PEG bugs from its hyphen
+     handling. mia (2026-12-09, translated): "enul" is "en + ul"; i- freeform variables are not
+     allowed in compounds; the hyphen is not valid there; the PEG is wrong, because of the
+     hyphen handling code that caused many problems.
    - Wired into the CLI (`--reader`), the visual parser (parser selector, status, next
      families and timings), and the parse corpus. `node src/reader/fuzz.mjs` lists divergences
      on random texts; with `guided`, each word is a random word of a family `next()` lists,

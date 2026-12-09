@@ -31,6 +31,10 @@
 - text: "ce mi cei"
   shape: "(a): ce(mi)-E"
 
+- text: "a ce ti cei-mian"
+  shape: "a: ce(ti)-E > mian-E"
+  note: a hyphen after the closing CEI ends the word, as after any other word
+
 - text: "ce ihi uhu cei"
   shape: "(a): ce(ihi uhu)-E"
   note: units for h and space

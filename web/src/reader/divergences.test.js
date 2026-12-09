@@ -21,6 +21,28 @@ function replaced(node, from, to) {
     return copy;
 }
 
+function pegResult(text) {
+    try {
+        const { warnings: _, ...tree } = parser.parse(text);
+        return { tree };
+    } catch (e) {
+        if (e instanceof Error) return { error: e.message };
+        throw e;
+    }
+}
+
+describe("reasons", () => {
+    it.each([
+        ["a e-mian bjan", "a hyphen is refused in or right after a compound prefix"],
+        ["a e-nil mian", "a hyphen is refused in or right after a compound prefix"],
+        ["a enul mian", "enXX always reads the compound prefix en"],
+        ["a -nosre", "a root never starts with a sonorant, even after a hyphen"],
+        ["mian ki pa cou [ ra ]", "RA inside a foreign quote is raw text"],
+    ])("%s: %s", (text, reason) => {
+        expect(decidedDivergence(text, pegResult(text), read(text))).toBe(reason);
+    });
+});
+
 describe("removable differences", () => {
     it("are decided together when nothing else differs", () => {
         const text = "a 3 mo a mi bdan n ra a mo";

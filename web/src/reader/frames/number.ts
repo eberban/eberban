@@ -8,7 +8,7 @@
 
 import { Frame, fail, refuse, last, replaceLast, defined, missing } from "./frame.ts";
 import type { Step } from "./frame.ts";
-import { elided, isWord, particleNode } from "../tokens.ts";
+import { MisplacedMetadata, elided, isWord, metadataSpan, particleNode } from "../tokens.ts";
 import type { Node, Token, WordNode } from "../tokens.ts";
 import type { Span } from "../source.ts";
 
@@ -129,7 +129,7 @@ export class BorrowingGroupFrame extends Frame<BorrowingGroupFrame> {
     accept(token: Token): Step {
         if (defined(this.end)) return refuse();
         if (isWord(token, "Borrowing")) {
-            if (token.pre.length > 0) return fail("Metadata (DI) cannot be attached to a borrowing", token.span);
+            if (token.pre.length > 0) return fail(new MisplacedMetadata(token).message, metadataSpan(token.pre) ?? token.span);
             return this.consume({ group: [...this.group, token.node] });
         }
         if (isWord(token, "BE") && this.group.length > 0) return this.consume({ end: particleNode(token) });

@@ -24,6 +24,10 @@ import { PA_RESUME, sameTree } from "../compare.ts";
 
 const PA_NEEDS_VERB = "PA must be followed by a verb, for which it'll resume bindings to the latest instance up the chains";
 
+// Steps and resumes in one chain: its tree nests one level per step.
+const MAX_CHAIN_STEPS = 1000;
+const CHAIN_TOO_LONG = `Chain too long (more than ${MAX_CHAIN_STEPS} steps)`;
+
 type Phase =
     | "step" // expecting a step: at the start, or after BI
     | "verb" // reading the verb of a step
@@ -120,7 +124,7 @@ export class ChainFrame extends Frame<ChainFrame> {
         if (isWord(token, "BI") && !this.single) return this.consume({ negations: [...this.negations, particleNode(token)] });
         const postfix = this.negations.length > 0 ? postfixFrame(token) : undefined;
         if (defined(postfix)) return this.pushPostfix(postfix, "step", "negation");
-        if (this.startsStep(token)) return this.pushVerb();
+        if (this.startsStep(token)) return this.pushVerb(token);
         return refuse();
     }
 
@@ -130,7 +134,7 @@ export class ChainFrame extends Frame<ChainFrame> {
         if (this.single) return refuse();
         if (isWord(token, "PA")) return this.consume({ resumeStart: particleNode(token), phase: "resumeStart" });
         if (token.kind === "chain-eraser") return { kind: "consume", frame: this.erasedChain(token.pre) };
-        if (this.startsStep(token)) return this.pushVerb();
+        if (this.startsStep(token)) return this.pushVerb(token);
         return refuse();
     }
 
@@ -149,7 +153,7 @@ export class ChainFrame extends Frame<ChainFrame> {
                 return this.consume({ entries: this.withBind(token, negation), negations: [], phase: "bindStart" });
             }
         }
-        if (this.startsStep(token) && !this.single) return this.pushVerb();
+        if (this.startsStep(token) && !this.single) return this.pushVerb(token);
         // Given back already read, with their metadata and postfixes.
         return refuse(this.negations.map(particleToken), this.with({ negations: [], phase: after }));
     }
@@ -172,7 +176,8 @@ export class ChainFrame extends Frame<ChainFrame> {
         return isWord(token, "SI") || startsVerb(token);
     }
 
-    private pushVerb(): Step {
+    private pushVerb(token: Token): Step {
+        if (this.entries.length >= MAX_CHAIN_STEPS) return fail(CHAIN_TOO_LONG, token.span);
         return this.push(new VerbFrame({ post: true }), { phase: "verb" });
     }
 

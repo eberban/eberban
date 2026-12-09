@@ -88,11 +88,21 @@
   warning: "fixed-size compound \"e er ber ban ban ban e ban\""
   note: the suggestion keeps the closing e of a nested er compound
 
+- text: "a enubal mian bjan"
+  shape: "a: en(ubal mian bjan)-E"
+  note: enXX always reads the prefix en; u starts a borrowing inside a compound
+
 - text: "e-ber ban"
   warning: "after the e/EN/ER prefix"
+  reader:
+    error: "Hyphen is not allowed after the e/EN/ER prefix"
+  note: the reader refuses a hyphen right after a compound prefix; the PEG reads it with a warning
 
 - text: "e-n mian bjan jmu"
   warning: "inside the EN/ER prefix"
+  reader:
+    error: "Hyphen is not allowed inside the EN/ER prefix"
+  note: the reader refuses a hyphen inside a compound prefix; the PEG reads it with a warning
 
 - text: "eni ber ban ban meon"
   warning: "instead of ni"

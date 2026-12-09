@@ -132,13 +132,26 @@ describe("streaming: next families", () => {
             expect(state.status.kind, text).toBe("gibberish");
         }
         expect(start().feed("a mi ja to").next()).toEqual(["RA"]);
-        // Metadata no word can carry fails at once, and a digit is decided at its last character.
-        for (const text of ["a johu di", "johe du", "a mi di 3"]) {
-            expect(start().feed(`${text} `).status.kind, text).toBe("gibberish");
-        }
+        // Metadata is refused by the word after it, with the error on the metadata; a digit is
+        // decided at its last character.
+        expect(start().feed("a johu di ").status.kind).toBe("reading");
+        expect(read("a mi di 3")).toMatchObject({ kind: "error", message: "TI cannot carry this metadata (DI) here", span: [5, 7] });
+        expect(start().feed("a mi di 3 ").status.kind).toBe("gibberish");
         expect(start().feed("a mi 3 ").decided).toBe(6);
         expect(start().feed("a mi du ").status.kind).toBe("reading");
         expect(read("a mi du di mo").kind).toBe("tree");
+    });
+
+    it("refuses texts past its limits with an error, never throwing", () => {
+        const error = text => {
+            const result = read(text);
+            return result.kind === "error" ? result.message : undefined;
+        };
+        expect(error(`a ${"mian ".repeat(1001)}`)).toMatch("Chain too long");
+        expect(read(`a ${"mian ".repeat(1000)}`).kind).toBe("tree");
+        expect(error(`a mian ${"vi mian ".repeat(1001)}`)).toMatch("Sentence too deeply nested");
+        expect(error(`a ${"mian".repeat(60)}`)).toMatch("Word too long");
+        expect(start().feed(`a ${"mian ".repeat(1001)}`).next()).toEqual(["RA"]);
     });
 
     it("places the math symbol warning on the symbol", () => {

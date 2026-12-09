@@ -68,6 +68,12 @@ function familyOf(entry) {
     return wordToken(unit.word, []).family;
 }
 
+// Whether a drawn word is a DI or DU particle.
+function isMetadata(entry) {
+    const result = readUnit(entry, 0, true);
+    return result.kind === "unit" && result.unit.kind === "word" && ["DI", "DU"].includes(wordToken(result.unit.word, []).family);
+}
+
 let pools;
 
 // The fuzz words and every particle form, consonant and vowel then an optional vowel or h and
@@ -94,7 +100,7 @@ function wordsByFamily() {
 // A text where each word is a random word of a family the reader accepts next, except one in ten
 // drawn from the word list, so that texts reach deeper than the first misplaced word.
 // `onDeadEnd` gets the text read so far where the reader is reading, `next()` lists nothing and
-// the text cannot end.
+// the text cannot end, metadata aside: the word after it refuses it.
 export function guidedText(random, onDeadEnd = () => {}) {
     const byFamily = wordsByFamily();
     const n = 1 + random(12);
@@ -102,7 +108,8 @@ export function guidedText(random, onDeadEnd = () => {}) {
     let state = start();
     for (let i = 0; i < n; i++) {
         const next = state.next();
-        if (i > 0 && state.status.kind === "reading" && next.length === 0 && state.end().kind === "error") onDeadEnd(parts.join(" "));
+        const afterMetadata = parts.length > 0 && isMetadata(parts[parts.length - 1]);
+        if (i > 0 && !afterMetadata && state.status.kind === "reading" && next.length === 0 && state.end().kind === "error") onDeadEnd(parts.join(" "));
         const families = next.filter(f => f in byFamily);
         const pool = random(10) === 0 || families.length === 0 ? FUZZ_WORDS : byFamily[families[random(families.length)]];
         const word = pool[random(pool.length)];
