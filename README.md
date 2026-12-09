@@ -46,15 +46,15 @@ Books are made using [`mdbook`] and a few extensions which are written in [Rust]
 
 [`mdbook`]: https://lib.rs/crates/mdbook
 
-First, ensure you have [Rust] installed on your machine.
+First, ensure you have [Rust] and [Node.js] installed on your machine.
 
 [Rust]: https://www.rust-lang.org/tools/install
+[Node.js]: https://nodejs.org/
 
 1. Install the dependencies
   ```
   cargo install mdbook
   cargo install mdbook-linkcheck
-  cargo install mdbook-regex-replacer
   ```
 2. Open a terminal and navigate one of the books folders (e.g., `books/refgram`).
 3. Run `mdbook serve`.
