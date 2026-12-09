@@ -5,6 +5,7 @@ import { read } from "./reader.ts";
 import { readUnit } from "./words.ts";
 import { wordToken } from "./tokens.ts";
 import { ELIDES_CAI } from "./frames/text.ts";
+import { LETTERS } from "./letters.ts";
 
 // The units of a text read alone, each with its family: a word's family, RA, RI, or "invalid"
 // for a unit that cannot be read.
@@ -46,6 +47,17 @@ function hasFamilyAfter(text, first, then) {
     const found = units(text);
     const index = found.findIndex(u => u.family === first);
     return index >= 0 && found.slice(index + 1).some(u => u.family === then);
+}
+
+// Whether a RA is written between a CE and the CEI after it.
+function raInSpelling(text) {
+    let spelling = false;
+    for (const { family } of units(text)) {
+        if (family === "CE") spelling = true;
+        else if (family === "CEI") spelling = false;
+        else if (spelling && family === "RA") return true;
+    }
+    return false;
 }
 
 // Whether a word of family `first` is directly followed by a word of one of `then`.
@@ -158,7 +170,8 @@ function hasWideNegation(node) {
 }
 
 // The characters read as spaces and the hesitations (n alone) at the start and at the end of a text.
-const SPACE_ENDS = /^(?:[^a-z0-9-]+|n+(?![a-z0-9-]))+|(?:[^a-z0-9-]+|(?<![a-z0-9-])n+)+$/gi;
+const WORD_CHARS = `${LETTERS}0-9‐-`;
+const SPACE_ENDS = new RegExp(`^(?:[^${WORD_CHARS}]+|n+(?![${WORD_CHARS}]))+|(?:[^${WORD_CHARS}]+|(?<![${WORD_CHARS}])n+)+$`, "gi");
 
 // The tree with the characters read as spaces and the hesitations trimmed from each erased text.
 function withTrimmedRests(node) {
@@ -263,6 +276,7 @@ const ERASED_NEEDS_STARTER = "After erasing a sentence with RA, the following se
 const UNCLOSED_SPELLING = "Unclosed spelling quote (missing cei)";
 const NOT_SYLLABLE = "Expected a syllable, or CEI to close the spelling quote";
 const UNCLOSED_FOREIGN = "Unclosed foreign quote (missing ])";
+const FOREIGN_WITHOUT_CONTENT = "CO must be followed by [ or by a delimiter word and [";
 const UNCLOSED_PARENTHETICAL = "Unclosed parenthetical (missing dai)";
 const UNMATCHED_CLOSER = /^There is no \w+ scope still open for this \w+ to attach to/;
 const NUMBER_ORDER = "Numbers parts must follow order";
@@ -280,6 +294,7 @@ const REMOVABLE = [
 // must be the same, or differ by a structural reason.
 export function decidedDivergence(text, peg, result) {
     if (peg.tree === undefined || result.kind !== "tree") return structuralDivergence(text, peg, result);
+    if (sortedJson(peg.tree) === sortedJson(result.tree)) return undefined;
     let pegTree = peg.tree;
     let tree = result.tree;
     const removed = [];
@@ -309,6 +324,7 @@ function structuralDivergence(text, peg, result) {
         if (result.kind !== "tree") return undefined;
         if (peg.error.startsWith(ERASED_NEEDS_STARTER)) return "CAI, written or elided, may follow an erased sentence";
         if (UNMATCHED_CLOSER.test(peg.error) && hasFamily(text, "RA")) return "RA erases a word that fits nowhere";
+        if (raInSpelling(text)) return "RA is a syllable in a spelling quote";
         if (peg.error.startsWith(NUMBER_ORDER) && hasFamily(text, "RA")) return "RA erases a number with misordered parts";
         if (peg.error.startsWith(NO_VERB) && negatesBind(result.tree)) return "the PEG reads BI before FI as negating a step";
         // The PEG keeps the paragraph of the PO erased, without a sentence.
@@ -332,10 +348,10 @@ function structuralDivergence(text, peg, result) {
         return "a terminator is elided only when a structure above takes the word";
     }
     // The PEG, failing on the sentence, erased up to a RA inside a foreign quote that was closed
-    // after it.
+    // after it: the text it erased opens a foreign quote, before or after its `[`.
     if (result.kind === "tree" && erasedRest(peg.tree, rest => {
         const alone = read(`a ${rest}`);
-        return alone.kind === "error" && alone.message === UNCLOSED_FOREIGN;
+        return alone.kind === "error" && (alone.message === UNCLOSED_FOREIGN || alone.message === FOREIGN_WITHOUT_CONTENT);
     })) return "RA inside a foreign quote is raw text";
     if (result.kind === "tree" && reopensQuote(peg.tree, result.tree)) return "a CAI that closed a quote stays its closer";
     if (result.kind === "tree" && splitsErasure(peg.tree)) return "RA erases the whole current sentence";
