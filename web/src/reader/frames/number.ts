@@ -72,6 +72,10 @@ export class NumberFrame extends Frame<NumberFrame> {
         if (current.kind === "magn") fail("JE must be followed by at least one TI", span);
     }
 
+    elidesOnClose(): boolean {
+        return missing(this.end);
+    }
+
     close(): Node {
         this.checkDigits(this.span);
         let last = -1;
@@ -121,6 +125,10 @@ export class BorrowingGroupFrame extends Frame<BorrowingGroupFrame> {
         }
         if (isWord(token, "BE") && this.group.length > 0) return this.consume({ end: particleNode(token) });
         return refuse();
+    }
+
+    elidesOnClose(): boolean {
+        return missing(this.end);
     }
 
     close(): Node {

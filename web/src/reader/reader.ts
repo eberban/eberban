@@ -316,7 +316,10 @@ class Reader {
     private offer(token: Token): void {
         const fed = feed(this.stack, token);
         if (fed.kind === "ended") {
-            if (fed.leftover.kind !== "end") throw new ReadError(unmatched(fed.leftover), fed.leftover.span);
+            if (fed.leftover.kind !== "end") {
+                const error = new ReadError(unmatched(fed.leftover), fed.leftover.span);
+                throw fed.elidedCloser ? new FrameError(error, [], true) : error;
+            }
             this.warnings.push(...fed.warnings);
             this.result = { kind: "tree", tree: isEmptyText(fed.node) ? {} : fed.node, warnings: this.warnings };
             return;
@@ -338,9 +341,12 @@ class Reader {
         }
     }
 
-    // The stack down to the text a failed token belongs to.
+    // The stack down to the text a failed token belongs to. A quote elides its CAI before a token
+    // only when a structure outside takes it: when the token fails after leaving a quote that
+    // way, the quote stays open and the token belongs to it.
     private failedIn(error: ReadError, before: Reading[]): Reading[] {
         if (!(error instanceof FrameError)) return before.slice(0, 1);
+        if (error.elidedCloser) return before;
         if (!error.frames.some(f => f instanceof TextFrame)) return before;
         const index = innermostText(error.frames);
         const text = error.frames[index];
@@ -374,7 +380,7 @@ class Reader {
                 erased = closed.erasedLast(eraser);
             } else {
                 // Not read to its end: replaced by its raw text, after its starter and its postfixes.
-                const open = openSentence(this.stack, index, held ?? restEnd);
+                const open = openSentence(this.stack, index, held ?? restEnd, "closes");
                 erased = text.erasedInvalid(this.rest(open?.restStart ?? held ?? restEnd, restEnd), eraser, open?.starter ?? null);
             }
         }
@@ -398,7 +404,7 @@ class Reader {
 
     private enterGibberish(stack: Reading[], error: ReadError, from: number): void {
         const text = innermostText(stack);
-        const open = this.stack[text] === stack[text] ? openSentence(this.stack, text, from) : undefined;
+        const open = this.stack[text] === stack[text] ? openSentence(this.stack, text, from, "closes-without-elision") : undefined;
         this.stack = stack;
         this.pre = [];
         this.scope = undefined;
@@ -502,9 +508,14 @@ class Reader {
     }
 }
 
+// What happens to a postfix still open where the sentence stops: RA closes it as if the text
+// ended; a word that fails closes it only when that elides no terminator, else it stays open,
+// in the rest.
+type OpenPostfix = "closes" | "closes-without-elision";
+
 // The sentence being read in the text at `index`, its starter carrying the postfixes read to
 // their end. The rest starts after them: at the postfix still open, else at `next`.
-function openSentence(stack: Reading[], index: number, next: number): OpenSentence | undefined {
+function openSentence(stack: Reading[], index: number, next: number, openPostfix: OpenPostfix): OpenSentence | undefined {
     const text = stack[index];
     if (!(text instanceof TextFrame) || missing(text.open)) return undefined;
     const open = text.open;
@@ -518,7 +529,8 @@ function openSentence(stack: Reading[], index: number, next: number): OpenSenten
     const child = stack[index + 2];
     if (missing(child)) return at(sentence.starter, next);
     // In a postfix: kept on the starter if it can close, else part of the rest.
-    if (sentence.awaiting === "post") {
+    const closes = openPostfix === "closes" || !stack.slice(index + 2).some(frame => frame.elidesOnClose());
+    if (sentence.awaiting === "post" && closes) {
         try {
             const closed = closeDownTo(stack, index + 1)[index + 1];
             if (closed instanceof SentenceFrame && defined(closed.starter)) return at(closed.starter, next);

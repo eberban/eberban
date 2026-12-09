@@ -78,6 +78,13 @@ export class TextFrame extends Frame<TextFrame> {
         return this.context === "root" ? refuse() : this.leaving(token);
     }
 
+    // A quote that read something elides its CAI before a word that may continue a construct
+    // around it. Checked when the token reaches the text, after the sentence being read closed.
+    elidesCloserBefore(token: Token): boolean {
+        const elidesCai = isWord(token, ...ELIDES_CAI) || token.kind === "resume";
+        return this.context === "quote" && !this.empty && elidesCai;
+    }
+
     private get empty(): boolean {
         return this.flags.length === 0 && this.paragraphs.length === 0;
     }
@@ -88,8 +95,7 @@ export class TextFrame extends Frame<TextFrame> {
     private leaving(token: Token): Step {
         const quote = this.context === "quote";
         if (token.kind === "end" || isWord(token, quote ? "CAI" : "DAI")) return refuse();
-        const elidesCai = isWord(token, ...ELIDES_CAI) || token.kind === "resume";
-        if (quote && !this.empty && elidesCai) return refuse();
+        if (this.elidesCloserBefore(token)) return refuse();
 
         const name = tokenName(token);
         if (this.empty) {

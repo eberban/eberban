@@ -98,8 +98,9 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      the whole text instead. Why a warning: the reader's result has no error local to a part of
      the text, and an error in a quote must not leak out of it; a quote may cite invalid text,
      or text its author believes valid.
-   - The only empty quote is `ca cai`: CAI is elided (at the end of the text, or before
-     FI/VEI/PEI/BU/PA/DAI) only once the quote read something, whatever it is: a sentence, an
+   - The only empty quote is `ca cai`: CAI is elided (at the end of the text, or before a
+     FI/VEI/PEI/BU/PA/DAI that an open structure outside the quote takes) only once the quote
+     read something, whatever it is: a sentence, an
      erased sentence, gibberish, or language flags. After a bare `ca`, any word is gibberish in
      the quote (`ca vi mi`, `ca fi mo`), and `ca` at the end of the text is an unclosed quote.
      The PEG elides CAI right after `ca`, before any word, and reads `vi mi` outside an empty
@@ -137,6 +138,16 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      je ra` keeps the interjection), reopens the quote, or fails on the whole text. mia
      (2026-12-08, translated): nothing makes the text leave the PE, no reason to consider a PEI
      elided; it matches the other decisions and the general idea of no backtracking.
+   - An elidable terminator is elided before a word only when an open structure above takes
+     that word, never from the word's family alone. A word that fails stays in the text that was
+     open before it: in a quote, `ca a ke dai cai` gives `~{a ke dai}` with a warning, and the
+     written CAI closes the quote. Before a word that fails, a postfix on a sentence starter
+     whose closing would elide a terminator (`a de pe mi nt`) stays open and goes to the rest;
+     it closes that way only at RA or at the end of the text. A postfix that closes without
+     eliding anything (`a de ci co [bdan]`) stays on the starter. The PEG elides CAI from the family alone and fails on the whole text
+     (`There is no DA scope still open`). mia (2026-12-09, translated): elision exists because
+     there is an open structure above to attach to; eliding from the family alone, without
+     checking that the word continues a structure above, is a big mistake.
    - RA after a PO-family word and its postfixes, before any sentence started, erases the PO
      word and its postfixes, closed or not, as an erased invalid sentence with the PO word as
      starter, at the end of the paragraph before (the first paragraph at the start of the

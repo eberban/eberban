@@ -189,8 +189,8 @@
 - text: "a mi ca a ke vei ra a mo"
   shape: "a: mi-E > ca{a: ke-E}-E | ~ra | a: mo-E"
   reader:
-    shape: "~ra | a: mo-E"
-  note: VEI elides CAI, then closes nothing; the reader's RA erases the whole sentence holding the quote, the PEG splits it at VEI
+    shape: "a: mi-E > ca{~ra | a: mo-E}-E"
+  note: VEI closes nothing outside, so the reader keeps it in the quote, where RA erases it; the PEG elides CAI at VEI and splits the sentence there
 
 - text: "a ca a mi pa ca a mi"
   shape: "a: ca{a: mi-E}-E ^pa ca{a: mi-E}-E"

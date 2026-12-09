@@ -30,6 +30,11 @@ export interface Reading {
     accept(token: Token): Step;
     // The node read by this frame, when it ends. Throws when something required is missing.
     close(): Node;
+    // Whether closing the frame now elides its terminator (PEI, VEI, JI, BE, CAI).
+    elidesOnClose(): boolean;
+    // Whether refusing the token lets it out of a text by eliding the text's closer, which holds
+    // only if a frame below takes the token.
+    elidesCloserBefore(token: Token): boolean;
     // The node read by the child frame pushed last.
     childDone(node: Node): Reading;
     startingAt(at: Span): Reading;
@@ -50,6 +55,14 @@ export abstract class Frame<Self extends Frame<Self>> implements Reading {
     abstract accept(token: Token): Step;
 
     abstract close(): Node;
+
+    elidesOnClose(): boolean {
+        return false;
+    }
+
+    elidesCloserBefore(_token: Token): boolean {
+        return false;
+    }
 
     childDone(node: Node): Reading {
         throw new Error(`${this.constructor.name} pushes no child, got ${JSON.stringify(node)}`);

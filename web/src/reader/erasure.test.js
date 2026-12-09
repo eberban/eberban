@@ -72,7 +72,29 @@ describe("RA", () => {
     it("erases a complete sentence followed by a word that fits nowhere", () => {
         expect(sentences(tree("a mi cai ra a mo"))).toEqual(["Erased Invalid:mi cai", "A Sentence"]);
         expect(sentences(tree("a ci bo be ra a mo"))).toEqual(["Erased Invalid:ci bo be", "A Sentence"]);
-        expect(sentences(tree("a mi ca a ke vei ra a mo"))).toEqual(["Erased Invalid:mi ca a ke vei", "A Sentence"]);
+    });
+
+    it("keeps a word that would elide CAI in the quote when nothing outside takes it", () => {
+        expect(sentences(nested("a mi ca a ke vei ra a mo"))).toEqual(["Erased Invalid:ke vei", "A Sentence"]);
+        expect(sentences(nested("a mi ca a ke dai cai"))).toEqual(["Gibberish:a ke dai"]);
+        expect(sentences(nested("a mi ca a pe mian vei cai"))).toEqual(["Gibberish:a pe mian vei"]);
+        expect(sentences(nested("a mi ca a ke bu cai"))).toEqual(["Gibberish:a ke bu"]);
+        expect(sentences(nested("a mi ca a mi pa mo cai mo"))).toEqual(["Gibberish:a mi pa mo"]);
+        expect(sentences(nested("a mi ca a ca a ke dai cai cai"))).toEqual(["A Sentence"]);
+        // Taken outside: CAI is elided.
+        expect(sentences(nested("a mi da a ke ca a mo dai"))).toEqual(["A Sentence"]);
+        expect(sentences(tree("a mi vi ca a ke fi mo"))).toEqual(["A Sentence"]);
+    });
+
+    it("leaves open a postfix whose closing would elide a terminator before a word that fails", () => {
+        const erased = text => (tree(text).paragraphs ?? []).flatMap(p => p.sentences).find(s => s.kind === "Erased Invalid");
+        expect(erased("a de pe mi nt ra a mo")).toMatchObject({ starter: { word: "a" }, rest: "de pe mi nt" });
+        expect(erased("o de pe mi nt ra a mo")).toMatchObject({ starter: { word: "o" }, rest: "de pe mi nt" });
+        expect(erased("a de pe e mian bjan du je ra a mo")).toMatchObject({ starter: { word: "a" }, rest: "de pe e mian bjan du je" });
+        expect(erased("a de pe mi pei nt ra a mo")).toMatchObject({ rest: "nt" });
+        expect(erased("a de pe mi pei nt ra a mo").starter.post).toBeDefined();
+        // RA right after the postfix closes it.
+        expect(erased("a de pe mi ra a mo")).toMatchObject({ rest: "" });
     });
 
     it("erases a sentence holding a number with misordered parts", () => {

@@ -54,6 +54,10 @@ export class GrammaticalQuoteFrame extends Frame<GrammaticalQuoteFrame> {
         return this.with({ text });
     }
 
+    elidesOnClose(): boolean {
+        return missing(this.end);
+    }
+
     close(): Node {
         return { kind: "GrammaticalQuote", start: this.start, text: this.text, end: this.end ?? elided("CAI", "cai") };
     }

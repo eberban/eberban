@@ -83,6 +83,10 @@ export class EnumFrame extends Frame<EnumFrame> {
         return defined(this.negation) ? { wide_negation: this.negation, chain } : { chain };
     }
 
+    elidesOnClose(): boolean {
+        return missing(this.end);
+    }
+
     close(): Node {
         const noChain = missing(this.form) || defined(this.negation) || (this.form === "full" && defined(this.sep));
         if (noChain) return fail("A chain must contain at least one (non erased) verb", this.at);

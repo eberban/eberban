@@ -244,6 +244,13 @@ export class ChainFrame extends Frame<ChainFrame> {
         });
     }
 
+    // The bind group of the last step is still open: groups before it ended at a word read after
+    // them.
+    elidesOnClose(): boolean {
+        const group = last(last(this.entries)?.groups ?? []);
+        return defined(group) && missing(group.end);
+    }
+
     close(): Node {
         if (defined(this.resume)) {
             const placed = this.placed(this.resume) ?? fail("PA resumes no step of this chain", this.at);
