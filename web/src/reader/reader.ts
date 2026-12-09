@@ -21,7 +21,7 @@
 // as far as the text allows deciding. The tail that more input could change (`mi` may become
 // `mia`) stays pending until more text comes or the text ends.
 
-import { isEmptyText, wordToken } from "./tokens.ts";
+import { isEmptyText, isWord, wordToken } from "./tokens.ts";
 import type { Metadata, Node, Token, WordNode, WordToken } from "./tokens.ts";
 import { ReadError, readUnit } from "./words.ts";
 import type { Warning, Word } from "./words.ts";
@@ -142,6 +142,7 @@ const UNMATCHED: Record<string, string> = {
     BU: "BU can only be used inside still open enumerations started with PE",
     DAI: "There is no DA scope still open for this DAI to attach to",
 };
+const POSTFIX_AFTER_ERASER = "A postfix (DE, DA) cannot follow RA or RI: nothing before the erasure takes it";
 const UNMATCHED_RESUME = "Failed to resume binding. Note that while leading SI can differ, anything following a ZI must match";
 
 // The particle closing gibberish, per kind of text.
@@ -175,6 +176,8 @@ class Reader {
     private pos = 0;
     private pre: Metadata[] = [];
     private scope?: WordNode;
+    // RA or RI was the last unit read, metadata aside: no postfix may follow.
+    private afterEraser = false;
     private gibberish?: Gibberish;
     private gaps?: Gap;
     private warnings: Warning[] = [];
@@ -234,6 +237,7 @@ class Reader {
         const before = this.stack;
         // Gibberish starts at the metadata held before the unit, if any.
         const held = this.heldStart();
+        const afterEraser = this.afterEraser;
         let read: { token?: Token; from: number } | "pending";
         try {
             read = this.nextToken();
@@ -243,7 +247,13 @@ class Reader {
             return;
         }
         if (read === "pending") return read;
-        if (defined(read.token)) this.offerOrGibberish(read.token, held ?? read.from);
+        if (missing(read.token)) return;
+        // No postfix follows RA or RI, whatever structure is open.
+        if (afterEraser && isWord(read.token, "DE", "DA")) {
+            this.enterGibberish(before, new ReadError(POSTFIX_AFTER_ERASER, read.token.span), held ?? read.from);
+            return;
+        }
+        this.offerOrGibberish(read.token, held ?? read.from);
     }
 
     private get holdsMetadata(): boolean {
@@ -282,6 +292,8 @@ class Reader {
         this.gaps = { start: from, before: spacesStart, previous: this.gaps };
 
         const unit = result.unit;
+        const afterEraser = this.afterEraser;
+        this.afterEraser = unit.kind === "sentence-eraser" || unit.kind === "chain-eraser";
         switch (unit.kind) {
             case "sentence-eraser":
                 this.erase(unit.text, from);
@@ -293,8 +305,12 @@ class Reader {
             case "end":
                 if (this.holdsMetadata) throw new ReadError("Metadata (DI) must be followed by a word", result.span);
                 return { token: { kind: "end", span: result.span }, from };
-            case "word":
-                return { token: this.withMetadata(unit.word, mode === "normal"), from };
+            case "word": {
+                const token = this.withMetadata(unit.word, mode === "normal");
+                // Metadata is held for the word after it, which still follows the eraser.
+                if (missing(token)) this.afterEraser = afterEraser;
+                return { token, from };
+            }
         }
     }
 
@@ -498,6 +514,7 @@ class Reader {
         this.stack = [...this.stack.slice(0, gibberish.text), erased];
         this.gibberish = undefined;
         this.pos = span[1];
+        this.afterEraser = true;
     }
 
     // Keep the gibberish in its quote or parenthetical, then offer the token closing it. If that
@@ -510,6 +527,7 @@ class Reader {
         this.warnings.push({ message: `Ungrammatical text in a ${text.context}: ${gibberish.message}`, span: gibberish.span });
         this.gibberish = undefined;
         this.pos = span[1];
+        this.afterEraser = false;
         this.offerOrGibberish(token, span[0], outside);
     }
 

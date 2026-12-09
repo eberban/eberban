@@ -182,6 +182,33 @@ describe("RA", () => {
     });
 });
 
+describe("a postfix after RA or RI", () => {
+    const POSTFIX_AFTER_ERASER = "A postfix (DE, DA) cannot follow RA or RI";
+    const message = text => {
+        const result = read(text);
+        return result.kind === "error" ? result.message : undefined;
+    };
+
+    it("fails, whatever was written before the erasure", () => {
+        expect(message("a bi mian ri de ci ju mo")).toMatch(POSTFIX_AFTER_ERASER);
+        expect(message("a mi ri da a mo dai mo")).toMatch(POSTFIX_AFTER_ERASER);
+        expect(message("a mo ra de mi a ke")).toMatch(POSTFIX_AFTER_ERASER);
+        expect(message("a mo bdan ra de mi a ke")).toMatch(POSTFIX_AFTER_ERASER);
+    });
+
+    it("fails after metadata held after the eraser", () => {
+        expect(message("a bi mian ri di de mo")).toMatch(POSTFIX_AFTER_ERASER);
+    });
+
+    it("is gibberish in a quote, from the postfix", () => {
+        expect(sentences(nested("a mi ca a mo ra de mi cai"))).toEqual(["Erased A Sentence", "Gibberish:de mi"]);
+    });
+
+    it("leaves a postfix written before the erasure", () => {
+        expect(tree("a bi de ci ju mian ri mo").paragraphs[0].sentences[0].definition.wide_negation.post).toHaveLength(1);
+    });
+});
+
 describe("gibberish", () => {
     it("is erased by RA after a space", () => {
         expect(sentences(tree("a mi bdan ra a mo"))).toEqual(["Erased Invalid:mi bdan", "A Sentence"]);

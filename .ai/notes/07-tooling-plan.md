@@ -85,6 +85,11 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      sentence (`cai`, `vei`, `fi`...), and RA then erases only the junk after it. mia: that split
      was problematic; the PEG needs the rule to avoid misparsing some passages, the reader, with
      no backtracking, does not.
+   - No postfix (DE, DA) follows RA or RI, metadata between them or not: nothing written before
+     the erasure takes it (`a bi mian ri de ci ju mo` fails, where a BI before the erased chain
+     could otherwise take it). Checked once, on the word after the eraser, for every structure.
+     mia (2026-12-09, translated): not accepting a postfix after RI/RA is the right behavior,
+     and it must be a general rule.
    - The `rest` of an erased sentence is the text as written, trimmed of blanks only: characters
      read as spaces (`[`, `]`, `.`...) and hesitations (`n`) at its ends stay (`a bdan co [foo
      bar] ra` keeps `bdan co [foo bar]`). The PEG drops them at the end. mia (2026-12-08,
