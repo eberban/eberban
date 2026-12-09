@@ -641,7 +641,7 @@ FreeScope = DU_Free
 
 A_Free   = pre:FreePrefix* Spaces? w:A     post:FreePostfix* { return with_free(w, pre, post) }
 O_Free   = pre:FreePrefix* Spaces? w:O     post:FreePostfix* { return with_free(w, pre, post) }
-NI_Free  = pre:FreePrefix* Spaces? w:NI                      { return with_free(w, [], []) }
+NI_Free  = pre:FreePrefix* Spaces? w:NI                      { return with_free(w, pre, []) }
 
 BI_Free  = pre:FreePrefix* Spaces? w:BI    post:FreePostfix* { return with_free(w, pre, post) }
 BE_Free  =                 Spaces? w:BE                      { return with_free(w, [], []) }

@@ -56,6 +56,10 @@
   shape: "a: mi-E"
   note: annotations on sentence starters are kept in the tree but not shown in the shape
 
+- text: "di ni ga"
+  shape: "ni ga"
+  note: NI keeps its annotations as A and O do
+
 - text: "a mi di ri mian"
   error: "Expected free prefix"
   reader:

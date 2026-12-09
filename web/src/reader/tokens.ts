@@ -68,12 +68,12 @@ export function particleToken(node: WordNode): WordToken {
     return { kind: "word", family: node.family, word, node, pre: [], span: node.span };
 }
 
-// Families whose particle may carry metadata written before it. NI reads it and drops it.
+// Families whose particle may carry metadata written before it.
 const TAKES_PRE = new Set(["A", "O", "NI", "BI", "BA", "BO", "BU", "SI", "ZI", "FI", "VI", "MI", "PE", "PO", "CI", "CE", "CEI", "CA", "CAI", "CO", "COI"]);
 
 // The particle node of a token, with its metadata. Throws when the family takes none.
 export function particleNode(token: WordToken): WordNode {
-    if (token.pre.length === 0 || token.family === "NI") return token.node;
+    if (token.pre.length === 0) return token.node;
     if (!TAKES_PRE.has(token.family)) throw new MisplacedMetadata(token);
     return { ...token.node, pre: token.pre };
 }
