@@ -9,67 +9,22 @@
 // Run from the web/ directory.
 
 import * as parser from "../grammar/eberban.peggy.js";
-import { read, start } from "./reader.ts";
-import { readUnit } from "./words.ts";
-import { wordToken } from "./tokens.ts";
+import { read } from "./reader.ts";
 import { decidedDivergence } from "./divergences.js";
+import { FUZZ_WORDS, guidedText, seededRandom } from "./test-texts.js";
 
-const words = ("a o on ni nu mi mo ke ka ki ko gi ga ba bai bo bu be bi vi ve vo fi fe fa vei pe pei pa po pi si sa se " +
-    "zi za ze di du de da dai te to ta ju jo ja je ji mian bjan duna meon ubob ialis").split(" ").concat(["e mian bjan", "ca", "cai", "ci", "coi", "ce ti a cei", "co [foo bar]", "co mi[x]mi", "ce bja", "co mi[a]mo", "ra", "ri", "ra", "ri", "kecai", "bdan"]);
-let seed = Number(process.argv[2] ?? 1);
-const rand = n => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+const rand = seededRandom(Number(process.argv[2] ?? 1));
 const count = Number(process.argv[3] ?? 20000);
 const guided = process.argv[4] === "guided";
 
-// The family of the first unit of a word list entry, as `next()` names it. Invalid words, kept
-// in the list for gibberish, have none.
-function familyOf(entry) {
-    const result = readUnit(entry, 0, true);
-    if (result.kind === "error") return "invalid";
-    if (result.kind !== "unit") throw new Error(`fuzz word ${JSON.stringify(entry)}: ${result.kind}`);
-    const { unit } = result;
-    if (unit.kind === "sentence-eraser") return "RA";
-    if (unit.kind === "chain-eraser") return "RI";
-    if (unit.kind !== "word") throw new Error(`fuzz word ${JSON.stringify(entry)}: ${unit.kind}`);
-    return wordToken(unit.word, []).family;
-}
-// Particle forms, consonant and vowel then an optional vowel or h and vowel, so that guided texts
-// use every word of a family.
-const VOWELS = [..."aeiou"];
-const particles = [..."bcdfgjklmnprstvz"].flatMap(c => VOWELS.flatMap(v => ["", ...VOWELS, ...VOWELS.map(w => `h${w}`)].map(end => c + v + end)));
-const byFamily = {};
-for (const entry of words) (byFamily[familyOf(entry)] ??= []).push(entry);
-for (const form of particles) {
-    const result = readUnit(form, 0, true);
-    if (result.kind !== "unit" || result.unit.kind !== "word" || result.unit.word.family !== "Particle") continue;
-    const pool = byFamily[familyOf(form)] ??= [];
-    if (!pool.includes(form)) pool.push(form);
-}
-
 function randomText() {
     const n = 1 + rand(7);
-    return Array.from({ length: n }, () => words[rand(words.length)]).join(" ");
+    return Array.from({ length: n }, () => FUZZ_WORDS[rand(FUZZ_WORDS.length)]).join(" ");
 }
 
 // Guided texts where the reader is reading, `next()` lists nothing and the text cannot end: a
 // rule broken by an earlier word is found only later.
 const deadEnds = [];
-
-function guidedText() {
-    const n = 1 + rand(12);
-    const parts = [];
-    let state = start();
-    for (let i = 0; i < n; i++) {
-        const next = state.next();
-        if (i > 0 && state.status.kind === "reading" && next.length === 0 && state.end().kind === "error") deadEnds.push(parts.join(" "));
-        const families = next.filter(f => f in byFamily);
-        const pool = rand(10) === 0 || families.length === 0 ? words : byFamily[families[rand(families.length)]];
-        const word = pool[rand(pool.length)];
-        state = state.feed(i === 0 ? word : ` ${word}`);
-        parts.push(word);
-    }
-    return parts.join(" ");
-}
 
 const peg = text => {
     try { const { warnings: _, ...tree } = parser.parse(text); return { tree }; }
@@ -80,7 +35,7 @@ const kinds = {};
 const examples = {};
 const decided = {};
 for (let i = 0; i < count; i++) {
-    const text = guided ? guidedText() : randomText();
+    const text = guided ? guidedText(rand, readSoFar => deadEnds.push(readSoFar)) : randomText();
     const p = peg(text);
     const r = read(text);
     let kind;

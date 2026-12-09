@@ -219,6 +219,7 @@ html {
 /* === Compound/Number Box === */
 .vbox-compound {
     grid-row: 2;
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;

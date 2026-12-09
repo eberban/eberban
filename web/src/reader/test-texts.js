@@ -1,10 +1,14 @@
-// Texts the reader tests run on: the grammar corpus, the dictionary, and random particle sequences.
+// Texts the reader tests run on: the grammar corpus, the dictionary, random particle sequences, and
+// guided texts as the fuzz draws them.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import { loadDictionary } from "../grammar/dictionary-file.js";
+import { start } from "./reader.ts";
+import { readUnit } from "./words.ts";
+import { wordToken } from "./tokens.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const corpusDir = join(here, "..", "grammar", "corpus");
@@ -28,17 +32,84 @@ export function dictionaryTexts() {
     return texts;
 }
 
+// A function giving a random integer below `n`, from a fixed seed (mulberry32).
+export function seededRandom(seed) {
+    let state = seed;
+    return n => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) % n;
+    };
+}
+
 // Random sequences of particles and a few words, from a fixed seed.
 export function randomTexts(count) {
     const words = ("a o on ni nu mi mo ke ka ki ko gi ga ba bai bo bu be bi vi ve vo fi fe fa vei pe pei pa po pi " +
         "si sa se zi za ze di du de da dai te to ta ju jo ja je ji mian bjan duna meon ubob ialis").split(" ").concat(["e mian bjan", "ca", "cai", "ci", "coi", "ce ti a cei", "co [foo bar]", "co mi[x]mi"]);
-    // mulberry32
-    let seed = 1;
-    const random = n => {
-        seed = (seed + 0x6d2b79f5) | 0;
-        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) % n;
-    };
+    const random = seededRandom(1);
     return Array.from({ length: count }, () => Array.from({ length: 1 + random(7) }, () => words[random(words.length)]).join(" "));
+}
+
+// The fuzz word list, invalid words included for gibberish.
+export const FUZZ_WORDS = ("a o on ni nu mi mo ke ka ki ko gi ga ba bai bo bu be bi vi ve vo fi fe fa vei pe pei pa po pi si sa se " +
+    "zi za ze di du de da dai te to ta ju jo ja je ji mian bjan duna meon ubob ialis").split(" ").concat(["e mian bjan", "ca", "cai", "ci", "coi", "ce ti a cei", "co [foo bar]", "co mi[x]mi", "ce bja", "co mi[a]mo", "ra", "ri", "ra", "ri", "kecai", "bdan"]);
+
+// The family of the first unit of a word list entry, as `next()` names it. Invalid words, kept
+// in the list for gibberish, have none.
+function familyOf(entry) {
+    const result = readUnit(entry, 0, true);
+    if (result.kind === "error") return "invalid";
+    if (result.kind !== "unit") throw new Error(`fuzz word ${JSON.stringify(entry)}: ${result.kind}`);
+    const { unit } = result;
+    if (unit.kind === "sentence-eraser") return "RA";
+    if (unit.kind === "chain-eraser") return "RI";
+    if (unit.kind !== "word") throw new Error(`fuzz word ${JSON.stringify(entry)}: ${unit.kind}`);
+    return wordToken(unit.word, []).family;
+}
+
+let pools;
+
+// The fuzz words and every particle form, consonant and vowel then an optional vowel or h and
+// vowel, by family, so that guided texts use every word of a family.
+function wordsByFamily() {
+    if (pools !== undefined) return pools;
+    const vowels = [..."aeiou"];
+    const particles = [..."bcdfgjklmnprstvz"].flatMap(c => vowels.flatMap(v => ["", ...vowels, ...vowels.map(w => `h${w}`)].map(end => c + v + end)));
+    pools = {};
+    for (const entry of FUZZ_WORDS) (pools[familyOf(entry)] ??= []).push(entry);
+    for (const form of particles) {
+        const result = readUnit(form, 0, true);
+        if (result.kind !== "unit" || result.unit.kind !== "word" || result.unit.word.family !== "Particle") continue;
+        const pool = pools[familyOf(form)] ??= [];
+        if (!pool.includes(form)) pool.push(form);
+    }
+    return pools;
+}
+
+// A text where each word is a random word of a family the reader accepts next, except one in ten
+// drawn from the word list, so that texts reach deeper than the first misplaced word.
+// `onDeadEnd` gets the text read so far where the reader is reading, `next()` lists nothing and
+// the text cannot end.
+export function guidedText(random, onDeadEnd = () => {}) {
+    const byFamily = wordsByFamily();
+    const n = 1 + random(12);
+    const parts = [];
+    let state = start();
+    for (let i = 0; i < n; i++) {
+        const next = state.next();
+        if (i > 0 && state.status.kind === "reading" && next.length === 0 && state.end().kind === "error") onDeadEnd(parts.join(" "));
+        const families = next.filter(f => f in byFamily);
+        const pool = random(10) === 0 || families.length === 0 ? FUZZ_WORDS : byFamily[families[random(families.length)]];
+        const word = pool[random(pool.length)];
+        state = state.feed(i === 0 ? word : ` ${word}`);
+        parts.push(word);
+    }
+    return parts.join(" ");
+}
+
+// Guided texts from a fixed seed.
+export function guidedTexts(count) {
+    const random = seededRandom(1);
+    return Array.from({ length: count }, () => guidedText(random));
 }

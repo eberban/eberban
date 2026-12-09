@@ -118,6 +118,14 @@ function annotationAttrs(node) {
     };
 }
 
+// The annotation of a construct rendered without wordBox: its own metadata and postfixes, and
+// those of the particle opening it.
+function constructAnnotation(node, opener) {
+    let pre = [...(opener?.pre ?? []), ...(node.pre ?? [])];
+    let post = [...(opener?.post ?? []), ...(node.post ?? [])];
+    return annotationAttrs({ pre: pre.length ? pre : undefined, post: post.length ? post : undefined });
+}
+
 // ============================================================
 // Entry point
 // ============================================================
@@ -249,14 +257,17 @@ function renderText(output) {
 }
 
 function renderSentence(sentence) {
-    let raBox = wordBox({ family: "RA", word: "ra" }, "vbox-sentence-bg vbox-ra-box");
+    // One box per RA group written (`ra ra`)
+    let raBox = (sentence.eraser ?? "ra").split(/\s+/).map(ra => wordBox({ family: "RA", word: ra }, "vbox-sentence-bg vbox-ra-box")).join("");
     // The PO erased with the first sentence of its paragraph (reader only)
     let poBox = sentence.paragraph ? wordBox(sentence.paragraph, "vbox-sentence-bg") : "";
 
     // Erased invalid sentence (RA on ungrammatical text)
     if (sentence.kind === "Erased Invalid") {
-        let text = (sentence.starter ? getWordText(sentence.starter) + " " : "") + (sentence.rest || "");
-        let invalidBox = poBox && !text ? "" : wordBox({ family: "INVALID", word: text }, "vbox-sentence-bg");
+        let starter = sentence.starter;
+        let text = (starter ? getWordText(starter) + " " : "") + (sentence.rest || "");
+        let invalid = { family: "INVALID", word: text, pre: starter?.pre, post: starter?.post };
+        let invalidBox = poBox && !text ? "" : wordBox(invalid, "vbox-sentence-bg");
         return `<div class="vbox-sentence">`
             + `<div class="vbox-erased-sentence vbox-erased-row">${poBox}${invalidBox}</div>`
             + raBox
@@ -347,7 +358,7 @@ function stepsToItems(steps, barColor, items, depth) {
                 if (erasedItems.length > 0) erasedItems[erasedItems.length - 1].chainPlace = "";
                 let erasedGrid = `<div class="vbox-chain">${renderGrid(erasedItems)}</div>`;
                 items.push({ type: "erased-chain", html: `<div class="vbox-bind-group vbox-erased">${erasedGrid}</div>`, barColor, exposed: "", chainPlace: "", depth });
-                items.push({ type: "word", node: { family: "RI", word: entry.eraser }, color: "vbox-sentence-bg", barColor, exposed: "", chainPlace: "", depth });
+                items.push({ type: "word", node: { family: "RI", word: entry.eraser, pre: entry.pre }, color: "vbox-sentence-bg", barColor, exposed: "", chainPlace: "", depth });
             }
         }
 
@@ -671,6 +682,7 @@ function thinBox(colorClass, extra, depthStyle) {
 function renderVerbContent(verb, color, extra, depthStyle) {
     if (!verb) return `<div class="vbox-word ${color}"></div>`;
     if (verb.namespace) return renderNamespaced(verb, color, extra, depthStyle);
+    if (verb.kind === "InlineAssignment") return renderInlineAssignment(verb, extra, depthStyle);
     if (verb.family === "Compound") return renderCompound(verb, extra, depthStyle);
     if (verb.kind === "Number") return renderNumber(verb, extra, depthStyle);
     if (verb.start?.family === "PE") return renderEnum(verb, extra, depthStyle);
@@ -691,6 +703,12 @@ function renderNamespaced(verb, color, extra, depthStyle) {
         html += wordBox(ns.sep, getWordColor(ns.sep));
     }
     html += renderVerbContent(word, color);
+    return `<div class="vbox-pair ${extra || ""}"${depthStyle || ""}>${html}</div>`;
+}
+
+// The assigning particle, then the assigned verb.
+function renderInlineAssignment(verb, extra, depthStyle) {
+    let html = wordBox(verb.start, getWordColor(verb.start)) + renderVerbContent(verb.verb, getWordColor(verb.verb));
     return `<div class="vbox-pair ${extra || ""}"${depthStyle || ""}>${html}</div>`;
 }
 
@@ -770,7 +788,9 @@ function renderSingleWordQuote(verb, extra, depthStyle) {
         parts += compoundPart(word, lookupGloss(word), "", lookupShort(word));
     }
 
-    return `<div class="vbox-compound vbox-quote ${extra || ""}"${depthStyle || ""}>`
+    let annot = constructAnnotation(verb, verb.start);
+    return `<div class="vbox-compound vbox-quote ${extra || ""}"${annot.attr}${depthStyle || ""}>`
+        + annot.icon
         + `<div class="vbox-compound-parts">${parts}</div>`
         + `<span class="vbox-word-family">QUOTE</span>`
         + `</div>`;
@@ -789,7 +809,9 @@ function renderSpellingQuote(verb, extra, depthStyle) {
         parts += compoundPart(endWord, lookupGloss(verb.end.word), " vbox-quote-delim", lookupShort(verb.end.word));
     }
 
-    return `<div class="vbox-compound vbox-quote ${extra || ""}"${depthStyle || ""}>`
+    let annot = constructAnnotation(verb, verb.starter);
+    return `<div class="vbox-compound vbox-quote ${extra || ""}"${annot.attr}${depthStyle || ""}>`
+        + annot.icon
         + `<div class="vbox-compound-parts">${parts}</div>`
         + `<span class="vbox-word-family">SPELLING QUOTE</span>`
         + `</div>`;
@@ -809,12 +831,17 @@ function renderGrammaticalQuote(verb, extra, depthStyle) {
 }
 
 function renderForeignQuote(verb, extra, depthStyle) {
+    let delim = verb.delim ? compoundPart(verb.delim, "", " vbox-quote-delim", "") : "";
     let parts = compoundPart(verb.start.word, lookupGloss(verb.start.word), " vbox-quote-delim", lookupShort(verb.start.word))
+        + delim
         + `<div class="vbox-compound-part vbox-foreign-bracket">`
         + `<span class="vbox-compound-part-word">${esc(verb.content)}</span>`
-        + `</div>`;
+        + `</div>`
+        + delim;
 
-    return `<div class="vbox-compound vbox-quote ${extra || ""}"${depthStyle || ""}>`
+    let annot = constructAnnotation(verb, verb.start);
+    return `<div class="vbox-compound vbox-quote ${extra || ""}"${annot.attr}${depthStyle || ""}>`
+        + annot.icon
         + `<div class="vbox-compound-parts">${parts}</div>`
         + `<span class="vbox-word-family">QUOTE</span>`
         + `</div>`;
@@ -846,7 +873,9 @@ function renderCompound(verb, extra, depthStyle, nested) {
 
     let short = lookupShort(dictKey);
     let tooltip = short ? ` data-tooltip="${esc(short)}"` : "";
-    return `<div class="vbox-compound ${extra || ""}"${tooltip}${depthStyle || ""}>`
+    let annot = constructAnnotation(verb);
+    return `<div class="vbox-compound ${extra || ""}"${tooltip}${annot.attr}${depthStyle || ""}>`
+        + annot.icon
         + `<div class="vbox-compound-parts">${parts}</div>`
         + `<span class="vbox-word-gloss">${esc(gloss)}</span>`
         + (nested ? "" : `<span class="vbox-word-family">COMPOUND</span>`)
