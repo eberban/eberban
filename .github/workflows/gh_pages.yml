@@ -41,9 +41,8 @@ jobs:
 
       - name: Install mdbook-regex-replacer
         if: steps.cache-rust.outputs.cache-hit != 'true'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: mdbook-regex-replacer
+        # Without --locked: the crate's published Cargo.lock pins mdbook 0.4.7, which no longer compiles.
+        run: cargo install mdbook-regex-replacer
 
       - name: Build refgram book
         run: |
