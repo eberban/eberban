@@ -197,9 +197,17 @@ class WordReader {
         while (this.src.isSpaceChar(end)) {
             const c = this.src.char(end) ?? "";
             if ("qwxy".includes(c.toLowerCase())) this.warn(`${c} is not an Eberban letter and is read as a space`, end, end + 1);
+            if ("/+*".includes(c) && this.afterDigit(end)) this.warn(MATH_SYMBOLS, end, end + 1);
             end++;
         }
         return end;
+    }
+
+    // Whether a digit comes before pos, with only plain spaces between.
+    private afterDigit(pos: number): boolean {
+        let p = pos - 1;
+        while (p >= 0 && this.src.char(p) === " ") p--;
+        return defined(DIGIT_WORDS[this.src.char(p) ?? ""]);
     }
 
     // One or more `ra`, written together or separated by spaces, followed by a space.
@@ -275,10 +283,6 @@ class WordReader {
         const start = this.hyphenWarning(pos, MINUS_SIGN);
         const symbol = this.src.char(start) ?? "";
         const end = this.hyphenWarning(start + 1, MINUS_SIGN);
-        let p = end;
-        while (this.src.char(p) === " ") p++;
-        const next = this.src.char(p);
-        if (defined(next) && "/+*".includes(next)) this.warn(MATH_SYMBOLS, end, end);
         const word = DIGIT_WORDS[symbol] ?? this.fail(`No TI word for digit ${JSON.stringify(symbol)}`, start, start + 1);
         return { value: { family: "TI", word, symbol, span: [start, start + 1] }, end };
     }

@@ -22,7 +22,7 @@
 // `mia`) stays pending until more text comes or the text ends.
 
 import { isEmptyText, wordToken } from "./tokens.ts";
-import type { Metadata, Node, Token, WordNode } from "./tokens.ts";
+import type { Metadata, Node, Token, WordNode, WordToken } from "./tokens.ts";
 import { ReadError, readUnit } from "./words.ts";
 import type { Warning, Word } from "./words.ts";
 import { readForeign } from "./modes.ts";
@@ -65,6 +65,14 @@ export class ReaderState {
         return new ReaderState(reader);
     }
 
+    // `feed` for a trial whose next word is known: metadata read in it is not checked for a word
+    // that can carry it.
+    private trial(chunk: string): ReaderState {
+        const reader = this.reader.copy(chunk, "probing");
+        reader.run("open");
+        return new ReaderState(reader);
+    }
+
     // The result if the text ended here.
     end(): ReadResult {
         const result = this.reader.copy("").run("final");
@@ -98,7 +106,7 @@ export class ReaderState {
     next(): string[] {
         // The space decides the pending tail, which may turn to gibberish.
         const spaced = this.feed(" ");
-        const keepsReading = (example: string) => spaced.feed(`${example} `).status.kind === "reading";
+        const keepsReading = (example: string) => spaced.trial(`${example} `).status.kind === "reading";
         const inGibberish = spaced.status.kind === "gibberish";
         if (!inGibberish && spaced.reader.mode === "spelling") return keepsReading("cei") ? ["syllable", "CEI"] : ["syllable"];
         if (!inGibberish && spaced.reader.mode === "foreign") return ["raw text"];
@@ -170,16 +178,19 @@ class Reader {
     private warnings: Warning[] = [];
     private result?: ReadResult;
     private ending: Ending = "open";
+    // A copy trying whether a word can carry metadata, which does not try it again.
+    private probing = false;
 
     constructor(text: string) {
         this.text = text;
     }
 
     // A copy reading the text followed by `more`.
-    copy(more: string): Reader {
+    copy(more: string, use: "reading" | "probing" = "reading"): Reader {
         const copy = Object.assign(new Reader(this.text + more), this);
         copy.text = this.text + more;
         copy.warnings = [...this.warnings];
+        if (use === "probing") copy.probing = true;
         return copy;
     }
 
@@ -292,18 +303,35 @@ class Reader {
         if (takesMetadata && word.family === "DU") {
             if (defined(this.scope)) throw new ReadError("DU must be followed by DI", word.span);
             this.scope = word.node;
+            this.checkCarried(word, "di ");
             return undefined;
         }
         if (takesMetadata && word.family === "DI") {
             const meta = defined(this.scope) ? { scope: this.scope, meta: word.node } : { meta: word.node };
             this.pre = [...this.pre, meta];
             this.scope = undefined;
+            this.checkCarried(word, "");
             return undefined;
         }
         if (defined(this.scope)) throw new ReadError("DU must be followed by DI", this.scope.span);
         const token = { ...word, pre: this.pre };
         this.pre = [];
         return token;
+    }
+
+    // Metadata fails at once when no word can carry it here: some family's example word, after
+    // `before`, must keep the text reading.
+    private checkCarried(word: WordToken, before: string): void {
+        if (this.probing) return;
+        const carried = NEXT_EXAMPLES.some(([, example]) => {
+            const probe = Object.assign(new Reader(""), this);
+            probe.text = `${this.text.slice(0, this.pos)} ${before}${example} `;
+            probe.warnings = [...this.warnings];
+            probe.probing = true;
+            probe.run("open");
+            return probe.status.kind === "reading" && probe.result?.kind !== "error";
+        });
+        if (!carried) throw new ReadError(`No word can carry this metadata (${word.family}) here`, word.span);
     }
 
     // RI, keeping the metadata held before it, which has nothing to apply to.

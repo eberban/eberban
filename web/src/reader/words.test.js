@@ -118,8 +118,10 @@ function compare(text) {
     if (words === undefined) return;
     expect(read.error, "no error").toBeUndefined();
     expect(read.words).toEqual(words);
-    // The PEG also keeps warnings from readings it tried and abandoned, so it may report more.
-    for (const warning of read.warnings) expect(peg.warnings, "PEG warning").toContain(warning);
+    // The PEG also keeps warnings from readings it tried and abandoned, so it may report more. The
+    // reader places the math symbol warning on the symbol, the PEG right after the digit.
+    const placed = warning => warning.includes("math symbols") ? warning.replace(/^\d+ /, "") : warning;
+    for (const warning of read.warnings) expect(peg.warnings.map(placed), "PEG warning").toContain(placed(warning));
     expect(read.warnings.length > 0, "warned").toBe(peg.warnings.length > 0);
 }
 

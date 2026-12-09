@@ -160,10 +160,17 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
    - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
      (`mi` may become `mia`); `end()` reads as if the text ended there. `next()` lists the
      families that can start the next word, by trying one example word per family; metadata
-     (DI, DU) is listed when it fits before one of the families found. RA, accepted anywhere,
-     is listed only in gibberish, where only what ends it is listed (RA, and the closer of a
-     quote or parenthetical). In a spelling quote it gives `syllable` and `CEI`, in a foreign
-     quote `raw text`.
+     (DI, DU) is listed when it fits before one of the families found, and DI alone after DU.
+     RA, accepted anywhere, is listed only in gibberish, where only what ends it is listed (RA,
+     and the closer of a quote or parenthetical). In a spelling quote it gives `syllable`, and
+     `CEI` once a syllable was read; in a foreign quote `raw text`.
+   - A word fails where it breaks a rule, not at a later word: while the reader is reading,
+     either some word can follow or the text may end there. So PEI after a BU with no item,
+     a number part out of order, JA without JO, and an incomplete number at JI fail at that
+     word. DI and DU, held until the word they attach to, fail at once when no word can carry
+     them there (`No word can carry this metadata (DI) here`), found by trying one example word
+     per family as `next()` does. A digit is decided at its last character: the warning for a
+     `/`, `+` or `*` after it is given when that symbol is read, on the symbol.
    - Wired into the CLI (`--reader`), the visual parser (parser selector, status, next
      families and timings), and the parse corpus. `node src/reader/fuzz.mjs` lists divergences
      on random texts; with `guided`, each word is a random word of a family `next()` lists,

@@ -132,6 +132,18 @@ describe("streaming: next families", () => {
             expect(state.status.kind, text).toBe("gibberish");
         }
         expect(start().feed("a mi ja to").next()).toEqual(["RA"]);
+        // Metadata no word can carry fails at once, and a digit is decided at its last character.
+        for (const text of ["a johu di", "johe du", "a mi di 3"]) {
+            expect(start().feed(`${text} `).status.kind, text).toBe("gibberish");
+        }
+        expect(start().feed("a mi 3 ").decided).toBe(6);
+        expect(start().feed("a mi du ").status.kind).toBe("reading");
+        expect(read("a mi du di mo").kind).toBe("tree");
+    });
+
+    it("places the math symbol warning on the symbol", () => {
+        const result = read("a mi 3 + 4");
+        expect(result.warnings.filter(w => w.message.includes("math symbols")).map(w => w.span)).toEqual([[7, 8]]);
         expect(start().feed("a mi jo to ja to").next()).toEqual(expect.arrayContaining(["TI", "JE", "JI"]));
     });
 });
