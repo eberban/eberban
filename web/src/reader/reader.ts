@@ -157,6 +157,8 @@ interface Gibberish {
     from: number;
     // The sentence it erases with RA, read up to the token that failed.
     open?: OpenSentence;
+    // Before the first sentence of a paragraph, its PO word, erased with RA.
+    paragraph?: ParagraphStart;
 }
 
 // Where a unit starts and where the unit before it ended, newest first. Shared between states,
@@ -391,18 +393,18 @@ class Reader {
     // # RA
 
     // RA read normally: the sentence being read is erased, kept if it reads to its end. Metadata
-    // held is erased with it, and the sentence does not read to its end. Before the first
-    // sentence of a paragraph, its PO and the postfixes after it are erased instead.
+    // held is erased with it, and the sentence does not read to its end. The first sentence of a
+    // paragraph is erased with its PO, even before it started.
     private erase(eraser: string, restEnd: number): void {
         const held = this.heldStart();
         this.pre = [];
         this.scope = undefined;
         const index = innermostText(this.stack);
         const text = this.textAt(index);
-        const paragraphStart = text.paragraphStart;
+        const paragraph = paragraphStart(this.stack, index, held ?? restEnd, "closes");
         let erased: TextFrame;
-        if (defined(paragraphStart)) {
-            erased = text.erasedParagraphStart(this.rest(paragraphStart.span[1], restEnd), eraser);
+        if (defined(paragraph)) {
+            erased = text.erasedInvalid(this.rest(paragraph.restStart, restEnd), eraser, null, paragraph.starter);
         } else {
             const framesAbove = this.stack.length - 1 > index;
             const sentenceBeforeMetadata = defined(text.open) && defined(held);
@@ -435,11 +437,13 @@ class Reader {
 
     private enterGibberish(stack: Reading[], error: ReadError, from: number): void {
         const text = innermostText(stack);
-        const open = this.stack[text] === stack[text] ? openSentence(this.stack, text, from, "closes-without-elision") : undefined;
+        const same = this.stack[text] === stack[text];
+        const open = same ? openSentence(this.stack, text, from, "closes-without-elision") : undefined;
+        const paragraph = same ? paragraphStart(this.stack, text, from, "closes-without-elision") : undefined;
         this.stack = stack;
         this.pre = [];
         this.scope = undefined;
-        this.gibberish = { text, message: error.message, span: error.span, from, open };
+        this.gibberish = { text, message: error.message, span: error.span, from, open, paragraph };
         this.pos = from;
     }
 
@@ -486,9 +490,10 @@ class Reader {
     private eraseGibberish(gibberish: Gibberish, eraser: string, span: Span, restEnd: number): void {
         const text = this.textAt(gibberish.text);
         const open = gibberish.open ?? text.open;
-        const paragraphStart = missing(open) ? text.paragraphStart : undefined;
-        const erased = defined(paragraphStart)
-            ? text.erasedParagraphStart(this.rest(paragraphStart.span[1], restEnd), eraser)
+        const po = text.paragraphStarter;
+        const paragraph = gibberish.paragraph ?? (missing(open) && defined(po) ? { starter: po, restStart: gibberish.from } : undefined);
+        const erased = defined(paragraph)
+            ? text.erasedInvalid(this.rest(paragraph.restStart, restEnd), eraser, null, paragraph.starter)
             : text.erasedInvalid(this.rest(open?.restStart ?? gibberish.from, restEnd), eraser, open?.starter ?? null);
         this.stack = [...this.stack.slice(0, gibberish.text), erased];
         this.gibberish = undefined;
@@ -570,6 +575,34 @@ function openSentence(stack: Reading[], index: number, next: number, openPostfix
         }
     }
     return at(sentence.starter, child.at[0]);
+}
+
+// The PO word of the paragraph whose first sentence has not started in the text at `index`, and
+// where the rest erased with it starts. A postfix being read is kept on it as on a sentence
+// starter.
+interface ParagraphStart {
+    starter: WordNode;
+    restStart: number;
+}
+
+function paragraphStart(stack: Reading[], index: number, next: number, openPostfix: OpenPostfix): ParagraphStart | undefined {
+    const text = stack[index];
+    if (!(text instanceof TextFrame)) return undefined;
+    const starter = text.paragraphStarter;
+    if (missing(starter)) return undefined;
+    const child = stack[index + 1];
+    if (missing(child) || text.awaiting !== "post") return { starter, restStart: next };
+    const closes = openPostfix === "closes" || !stack.slice(index + 1).some(frame => frame.elidesOnClose());
+    if (closes) {
+        try {
+            const closed = closeDownTo(stack, index)[index];
+            const po = closed instanceof TextFrame ? closed.paragraphStarter : undefined;
+            if (defined(po)) return { starter: po, restStart: next };
+        } catch (e) {
+            if (!(e instanceof ReadError)) throw e;
+        }
+    }
+    return { starter, restStart: child.at[0] };
 }
 
 function innermostText(stack: Reading[]): number {

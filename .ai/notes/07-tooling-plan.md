@@ -148,15 +148,21 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      (`There is no DA scope still open`). mia (2026-12-09, translated): elision exists because
      there is an open structure above to attach to; eliding from the family alone, without
      checking that the word continues a structure above, is a big mistake.
-   - RA after a PO-family word and its postfixes, before any sentence started, erases the PO
-     word and its postfixes, closed or not, as an erased invalid sentence with the PO word as
-     starter, at the end of the paragraph before (the first paragraph at the start of the
-     text). What follows continues that paragraph, and its sentence writes its A/O/NI unless a
-     new PO-family word starts a paragraph. The PO word still closed the sentence before. The
-     PEG erases only what follows the closed postfixes and keeps the paragraph. mia (2026-12-08,
-     translated): if a sentence has not started, PO must be erased; the sentence before stays
-     finished, as a new sentence that is erased keeps the one before finished. To start a new
-     paragraph, the speaker writes PO again after RA.
+   - A PO-family word belongs to the first sentence of its paragraph: RA erasing that sentence,
+     read to its end or not, started or not (`po mi nt ra`, `po a mi ra`, `po ri ra`, `po ra`),
+     erases the PO word and its postfixes with it. The erased sentence keeps its usual node,
+     with a `paragraph` field holding the PO word and the postfixes kept on it (as on an erased
+     A or O starter: a postfix left open goes to the rest), and goes at the end of the
+     paragraph before (the first paragraph at the start of the text). What follows continues
+     that paragraph, and its sentence writes its A/O/NI unless a new PO-family word starts a
+     paragraph. The PO word still closed the sentence before. RA on a later sentence of the
+     paragraph erases only that sentence. The same holds inside quotes and parentheticals. The
+     PEG keeps the paragraph and erases only the sentence, or only what follows the closed
+     postfixes. mia (2026-12-09, translated): PO attaches to the next sentence, and RA on the
+     first sentence also erases the PO; so after an erasure, PO must be said again.
+   - A digit is not a CO delimiter (`a co 3[x]3` fails, `a co to[x]to` reads).
+     mia (2026-12-09, translated): I prefer not to allow them here, even if it could be
+     defended.
    - Streaming: `start().feed(text)` returns a new state; the undecided tail stays pending
      (`mi` may become `mia`); `end()` reads as if the text ended there. `next()` lists the
      families that can start the next word, by trying one example word per family; metadata

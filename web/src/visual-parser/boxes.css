@@ -430,6 +430,12 @@ html {
     overflow: clip;
 }
 
+/* Erased PO and invalid text side by side */
+.vbox-erased-row {
+    display: inline-flex;
+    align-items: flex-start;
+}
+
 /* RA/RI eraser box */
 .vbox-ra-box {
     display: inline-flex;

@@ -250,13 +250,15 @@ function renderText(output) {
 
 function renderSentence(sentence) {
     let raBox = wordBox({ family: "RA", word: "ra" }, "vbox-sentence-bg vbox-ra-box");
+    // The PO erased with the first sentence of its paragraph (reader only)
+    let poBox = sentence.paragraph ? wordBox(sentence.paragraph, "vbox-sentence-bg") : "";
 
     // Erased invalid sentence (RA on ungrammatical text)
     if (sentence.kind === "Erased Invalid") {
         let text = (sentence.starter ? getWordText(sentence.starter) + " " : "") + (sentence.rest || "");
-        let invalidBox = wordBox({ family: "INVALID", word: text }, "vbox-sentence-bg");
+        let invalidBox = poBox && !text ? "" : wordBox({ family: "INVALID", word: text }, "vbox-sentence-bg");
         return `<div class="vbox-sentence">`
-            + `<div class="vbox-erased-sentence">${invalidBox}</div>`
+            + `<div class="vbox-erased-sentence vbox-erased-row">${poBox}${invalidBox}</div>`
             + raBox
             + `</div>`;
     }
@@ -274,7 +276,7 @@ function renderSentence(sentence) {
         let items = [];
         items.push({ type: "starter-group", starter: sentence.starter, defined: sentence.pred, args: null, barColor: "", exposed: "", chainPlace: "" });
         let grid = `<div class="vbox-chain">${renderGrid(items)}</div>`;
-        if (isErased) grid = `<div class="vbox-erased-sentence">${grid}</div>`;
+        if (isErased) grid = `<div class="vbox-erased-sentence">${poBox}${grid}</div>`;
         return `<div class="vbox-sentence">${grid}${isErased ? raBox : ""}</div>`;
     }
 
@@ -284,7 +286,7 @@ function renderSentence(sentence) {
 
     let items = collectChainItems(chain, sentence.starter, sentence.defined, "", args);
     let grid = `<div class="vbox-chain">${renderGrid(items)}</div>`;
-    if (isErased) grid = `<div class="vbox-erased-sentence">${grid}</div>`;
+    if (isErased) grid = `<div class="vbox-erased-sentence">${poBox}${grid}</div>`;
     return `<div class="vbox-sentence">${grid}${isErased ? raBox : ""}</div>`;
 }
 

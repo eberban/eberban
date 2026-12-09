@@ -126,34 +126,39 @@ export class TextFrame extends Frame<TextFrame> {
         const sentence = last(paragraph?.sentences ?? []);
         if (missing(paragraph) || missing(sentence)) return fail("RA without a sentence to erase", this.at);
         const erased = { ...sentence, kind: `Erased ${String(sentence.kind)}`, eraser };
-        const updated = { ...paragraph, sentences: replaceLast(paragraph.sentences, erased) };
-        return this.with({ paragraphs: replaceLast(this.paragraphs, updated), afterErasure: true });
+        const before = { ...paragraph, sentences: paragraph.sentences.slice(0, -1) };
+        return this.withErased(replaceLast(this.paragraphs, before), erased, paragraph.starter);
     }
 
-    // A sentence that is not complete or not grammatical, erased by RA.
-    erasedInvalid(rest: string, eraser: string, starter: Node | null = this.open?.starter ?? null): TextFrame {
+    // A sentence that is not complete or not grammatical, erased by RA. Before the first sentence
+    // of a paragraph, `po` is its PO word with the postfixes kept on it.
+    erasedInvalid(rest: string, eraser: string, starter: Node | null, po?: WordNode): TextFrame {
         const node = { kind: "Erased Invalid", starter, rest, eraser };
-        return this.withSentence(node).with({ awaiting: undefined, open: undefined, afterErasure: true });
+        return this.withErased(this.paragraphs, node, po ?? last(this.paragraphs)?.starter);
     }
 
-    // The PO word of a paragraph whose first sentence has not started, without its postfixes.
-    get paragraphStart(): WordNode | undefined {
+    // The PO word of a paragraph whose first sentence has not started, with the postfixes closed
+    // on it.
+    get paragraphStarter(): WordNode | undefined {
         const paragraph = last(this.paragraphs);
-        if (defined(this.open) || missing(paragraph?.starter) || paragraph.sentences.length > 0) return undefined;
-        const { post: _, ...starter } = paragraph.starter;
-        return starter;
+        if (defined(this.open) || paragraph?.sentences.length !== 0) return undefined;
+        return paragraph.starter;
     }
 
-    // A PO word and the postfixes after it, `rest`, erased by RA before any sentence: an invalid
-    // sentence at the end of the paragraph before, or of a first paragraph without PO.
-    erasedParagraphStart(rest: string, eraser: string): TextFrame {
-        const starter = this.paragraphStart ?? fail("RA without a paragraph start to erase", this.at);
-        const node = { kind: "Erased Invalid", starter, rest, eraser };
-        const before = this.paragraphs.slice(0, -1);
-        const paragraph = last(before) ?? { sentences: [] };
-        const updated = { ...paragraph, sentences: [...paragraph.sentences, node] };
-        const paragraphs = before.length > 0 ? replaceLast(before, updated) : [updated];
-        return this.with({ paragraphs, awaiting: undefined, open: undefined, afterErasure: true });
+    // An erased sentence added to the last paragraph. The first sentence of a paragraph takes its
+    // PO word along, `po`, to the end of the paragraph before, or of a first paragraph without PO.
+    private withErased(paragraphs: Paragraph[], node: Node, po: WordNode | undefined): TextFrame {
+        const paragraph = last(paragraphs) ?? { sentences: [] };
+        const reset = { awaiting: undefined, open: undefined, afterErasure: true };
+        if (missing(paragraph.starter) || paragraph.sentences.length > 0) {
+            const updated = { ...paragraph, sentences: [...paragraph.sentences, node] };
+            return this.with({ paragraphs: replaceLast(paragraphs, updated), ...reset });
+        }
+        const erased = { kind: node.kind, paragraph: po ?? paragraph.starter, ...node };
+        const before = paragraphs.slice(0, -1);
+        const previous = last(before) ?? { sentences: [] };
+        const updated = { ...previous, sentences: [...previous.sentences, erased] };
+        return this.with({ paragraphs: before.length > 0 ? replaceLast(before, updated) : [updated], ...reset });
     }
 
     // Text that is not grammatical, in a quote or a parenthetical, closed by CAI or DAI.

@@ -150,8 +150,12 @@ function withTrimmedRests(node) {
     return trimmed;
 }
 
-// Whether the reader's RA erased a PO and its postfixes before the first sentence of a paragraph.
-const erasesParagraphStart = tree => erasedNodes(tree).some(node => node.starter?.family === "PO");
+// Whether the reader's RA erased a PO and its postfixes with the first sentence of a paragraph.
+function erasesParagraphStart(node) {
+    if (Array.isArray(node)) return node.some(erasesParagraphStart);
+    if (typeof node !== "object" || node === null) return false;
+    return node.paragraph !== undefined || Object.values(node).some(erasesParagraphStart);
+}
 
 // Whether the PEG elided the CAI of an empty quote.
 function elidesEmptyQuote(node) {
@@ -257,7 +261,7 @@ export function decidedDivergence(text, peg, result) {
         if (peg.error.startsWith(NUMBER_ORDER) && hasFamily(text, "RA")) return "RA erases a number with misordered parts";
         if (peg.error.startsWith(NO_VERB) && negatesBind(result.tree)) return "the PEG reads BI before FI as negating a step";
         // The PEG keeps the paragraph of the PO erased, without a sentence.
-        if (peg.error.startsWith(NO_VERB) && erasesParagraphStart(result.tree)) return "RA before the first sentence of a paragraph erases its PO";
+        if (peg.error.startsWith(NO_VERB) && erasesParagraphStart(result.tree)) return "RA on the first sentence of a paragraph erases its PO";
         if (peg.error.startsWith(UNMATCHED_RESUME) && /[0-9]/.test(text)) return "PA resumes a digit with its TI word";
         if (peg.error.startsWith(UNMATCHED_RESUME) && hasMetadata(result.tree)) return "PA ignores attached metadata";
         if (peg.error.startsWith(UNMATCHED_RESUME) && hasFamily(text, "RI")) return "PA ignores chains erased by RI";
@@ -276,7 +280,7 @@ export function decidedDivergence(text, peg, result) {
     if (result.kind === "tree" && erasesFailure(result.tree, NUMBER_ORDER)) return "RA erases a number with misordered parts";
     if (result.kind === "tree" && reopensQuote(peg.tree, result.tree)) return "a CAI that closed a quote stays its closer";
     if (result.kind === "tree" && erasesQuotedGibberish(result.tree)) return "quotes and parentheticals keep the text they cannot read";
-    if (result.kind === "tree" && erasesParagraphStart(result.tree)) return "RA before the first sentence of a paragraph erases its PO";
+    if (result.kind === "tree" && erasesParagraphStart(result.tree)) return "RA on the first sentence of a paragraph erases its PO";
     if (result.kind === "tree" && erasesUnclosedPostfixes(peg.tree, result.tree)) return "RA erases postfixes no word closed";
     if (elidesEmptyQuote(peg.tree)) return "an empty quote is written ca cai";
     if (result.kind === "error" && result.message === UNCLOSED_SPELLING && hasFamily(text, "RA")) return "RA is a syllable in a spelling quote";
