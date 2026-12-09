@@ -12,11 +12,11 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Cache Rust binaries
         id: cache-rust
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/*
           # This key must be changed every time a new Rust binary is added.
@@ -35,13 +35,15 @@ jobs:
           unzip linkcheck.zip
           cd ..
 
+      - name: Install Rust toolchain
+        if: steps.cache-rust.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install mdbook-regex-replacer
         if: steps.cache-rust.outputs.cache-hit != 'true'
-        uses: actions-rs/install@v0.1
+        uses: taiki-e/install-action@v2
         with:
-          crate: mdbook-regex-replacer
-          version: latest
-          use-tool-cache: true
+          tool: mdbook-regex-replacer
 
       - name: Build refgram book
         run: |
