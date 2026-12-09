@@ -7,6 +7,10 @@
   note: 42, jie inferred
   source: refgram grammar/numbers.md
 
+- text: "a 8- mian"
+  shape: "a: #(8)-A > mian-E"
+  note: a hyphen after a digit ends the word, as after any other word
+
 - text: "tei ti tu"
   shape: "(a): #(tei ti tu)-A"
   note: 904

@@ -65,3 +65,7 @@
 - text: "a pe"
   error: "at least one"
   note: separator mode needs a chain
+
+- text: "a pe mian bu bu meon pei"
+  error: "at least one"
+  note: each BU of separator mode needs its chain

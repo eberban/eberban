@@ -240,7 +240,7 @@ Text = Spaces? EOF { return {} } // allow empty text
 LanguageFlags = DO_Free*
 
 Paragraphs = head:Paragraph tail:(&PO_Free @Paragraph)* { return [head, ...tail] }
-Paragraph = starter:PO_Free? head:Sentence tail:(&SentenceStarter @Sentence / !PO_Free !DAI_Free SentenceErasedInvalid)*
+Paragraph = starter:PO_Free? head:Sentence tail:(&SentenceStarter @Sentence / !PO_Free !DAI_Free @SentenceErasedInvalid)*
     {
         if(starter != null) return { starter, sentences: [head, ...tail] }
         return { sentences: [head, ...tail] }
@@ -641,7 +641,7 @@ FreeScope = DU_Free
 
 A_Free   = pre:FreePrefix* Spaces? w:A     post:FreePostfix* { return with_free(w, pre, post) }
 O_Free   = pre:FreePrefix* Spaces? w:O     post:FreePostfix* { return with_free(w, pre, post) }
-NI_Free  = pre:FreePrefix* Spaces? w:NI                      { return with_free(w, [], []) }
+NI_Free  = pre:FreePrefix* Spaces? w:NI                      { return with_free(w, pre, []) }
 
 BI_Free  = pre:FreePrefix* Spaces? w:BI    post:FreePostfix* { return with_free(w, pre, post) }
 BE_Free  =                 Spaces? w:BE                      { return with_free(w, [], []) }
@@ -730,7 +730,7 @@ BO  = &ParticleWord        &(OH b OH &o Vhowels OH &PostWord)        x:ParticleW
 BU  = &ParticleWord        &(OH b OH &u Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "BU") }
 
 FI  = &ParticleWord        &(OH f OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "FI") }
-VI  = &ParticleWord !(VEI) &(OH v OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "VE") }
+VI  = &ParticleWord !(VEI) &(OH v OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "VI") }
 VEI = &ParticleWord        &(OH v OH e OH i OH &PostWord)            x:ParticleWord { return fam(x, "VEI") }
 
 TI = W_TIMinusSymbol? @TI_Symbol W_TIMinusSymbol? W_TIMathSymbols? / TI_Word

@@ -219,6 +219,7 @@ html {
 /* === Compound/Number Box === */
 .vbox-compound {
     grid-row: 2;
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -428,6 +429,12 @@ html {
     opacity: 0.3;
     border-radius: var(--vbox-radius);
     overflow: clip;
+}
+
+/* Erased PO and invalid text side by side */
+.vbox-erased-row {
+    display: inline-flex;
+    align-items: flex-start;
 }
 
 /* RA/RI eraser box */

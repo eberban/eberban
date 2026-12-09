@@ -1,8 +1,8 @@
 # Semantics: lowering, formula printer
 
 Tools that give a parsed text its logical reading, following `.ai/notes/02-semantics.md` and the
-refgram `logic/` chapters. The parser (`../grammar/eberban.peggy`) stays the only parser; these
-modules consume its output.
+refgram `logic/` chapters. These modules consume the parse tree, as built by the PEG parser
+(`../grammar/eberban.peggy`) or the incremental reader (`../reader/`).
 
 | File | Role |
 |---|---|

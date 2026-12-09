@@ -31,6 +31,10 @@
 - text: "ce mi cei"
   shape: "(a): ce(mi)-E"
 
+- text: "a ce ti cei-mian"
+  shape: "a: ce(ti)-E > mian-E"
+  note: a hyphen after the closing CEI ends the word, as after any other word
+
 - text: "ce ihi uhu cei"
   shape: "(a): ce(ihi uhu)-E"
   note: units for h and space
@@ -84,6 +88,18 @@
 - text: "co bar[unclosed"
   error: "Unclosed foreign quote"
 
+- text: "a mi co [foo ra a mo"
+  shape: "~ra | a: mo-E"
+  reader:
+    error: "Unclosed foreign quote"
+  note: the text is unfinished; RA in the raw content does not erase the CO in the reader
+
+- text: "a mi ca a co [foo ra a mo"
+  shape: "a: mi-E > ca{~ra | a: mo-E}-E"
+  reader:
+    error: "Unclosed foreign quote"
+  note: inside a quote too, the reader does not turn the open foreign quote to gibberish
+
 - text: "co bu [x]bu"
   error: "No space is allowed between the delimiter word and ["
   note: the delimiter word is glued to the opening bracket
@@ -106,4 +122,80 @@
 
 - text: "ca do a"
   error: "A chain must contain at least one"
-  note: an empty chain after a quoted starter is still reported
+  reader:
+    warning: "Ungrammatical text in a quote: A chain must contain at least one"
+  note: an empty chain after a quoted starter is still reported; the reader keeps the quote as gibberish
+
+- text: "ca vi mi"
+  shape: "(a): ca{<empty>}-E[vi: mi-E]"
+  reader:
+    shape: "(a): ca{~{vi mi}}-E"
+    warning: "Ungrammatical text in a quote: VI cannot come right after CA: a quote starts with a sentence, or is empty as \"ca cai\""
+  note: an empty quote is written `ca cai`, so the reader keeps the words after `ca` as gibberish; the PEG elides CAI before VI
+
+- text: "mi vi ca fi mo"
+  shape: "(a): mi-E[vi: ca{<empty>}-E | fi: mo-E]"
+  reader:
+    shape: "(a): mi-E[vi: ca{~{fi mo}}-E]"
+    warning: "Ungrammatical text in a quote: FI cannot come right after CA"
+  note: CAI is elided only after the quote read something, even before FI
+
+- text: "a mi ca"
+  shape: "a: mi-E > ca{<empty>}-E"
+  reader:
+    error: "Unclosed quote (missing cai)"
+  note: a quote that read nothing does not elide CAI at the end of the text either
+
+- text: "mi vi ca nt ra fi mo"
+  error: "After erasing a sentence with RA"
+  reader:
+    shape: "(a): mi-E[vi: ca{~ra}-E | fi: mo-E]"
+  note: an erased sentence counts as something read, so FI elides CAI
+
+- text: "mi vi ca do fi mo"
+  shape: "(a): mi-E[vi: ca{do: <empty>}-E | fi: mo-E]"
+  note: language flags count as something read
+
+- text: "ca ri ba"
+  error: "Expected end of input or free prefix"
+  reader:
+    shape: "(a): ca{~{ri ba}}-E"
+    warning: "Ungrammatical text in a quote: RI cannot come right after CA"
+  note: RI does not close an empty quote
+
+- text: "a mi ca a ke pi cai"
+  error: "Expected end of input"
+  reader:
+    shape: "a: mi-E > ca{~{a ke pi}}-E"
+    warning: "Ungrammatical text in a quote: PI cannot continue the sentence or close the quote"
+  note: a valid word that can neither continue the quoted text nor elide CAI is gibberish from the start of its sentence, like an invalid word
+
+- text: "a mi ca a ke nt cai"
+  error: "Expected end of input"
+  reader:
+    shape: "a: mi-E > ca{~{a ke nt}}-E"
+    warning: "Ungrammatical text in a quote: \"nt\" is not a valid word"
+
+- text: "a mi ca a mi vi cai mo"
+  error: "VI must be followed by a chain"
+  reader:
+    shape: "a: mi-E > ca{~{a mi vi}}-E > mo-E"
+    warning: "Ungrammatical text in a quote: VI must be followed by a chain"
+  note: the word that fails is itself the CAI closing the gibberish
+
+- text: "a mi da a ke pi dai"
+  error: "Unclosed parenthetical"
+  reader:
+    shape: "a: mi(da: ~{a ke pi})-E"
+    warning: "Ungrammatical text in a parenthetical: PI cannot continue the sentence or close the parenthetical"
+  note: a parenthetical gives back only DAI
+
+- text: "a mi ca a ke vei ra a mo"
+  shape: "a: mi-E > ca{a: ke-E}-E | ~ra | a: mo-E"
+  reader:
+    shape: "a: mi-E > ca{~ra | a: mo-E}-E"
+  note: VEI closes nothing outside, so the reader keeps it in the quote, where RA erases it; the PEG elides CAI at VEI and splits the sentence there
+
+- text: "a ca a mi pa ca a mi"
+  shape: "a: ca{a: mi-E}-E ^pa ca{a: mi-E}-E"
+  note: a PA resume elides CAI
