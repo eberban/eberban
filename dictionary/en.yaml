@@ -1656,14 +1656,6 @@ caflo:
   short: "[E:tce pan] travels to [A:tce* pan] from [O:tce* pan]."
   notes: "From Lojban 'klama'"
 
-e zmiri kunu:
-  id: 87zidjh3jq
-  family: "C"
-  gloss: "obliged to:"
-  tags: [gismu]
-  short: "[E:tce* pan] feels obligated to make or keep [A:()] true."
-  notes: "From Lojban 'ei'"
-
 zoul:
   id: jzien4kfxc
   family: "R"
@@ -1709,7 +1701,7 @@ vinu:
   family: "R"
   gloss: "symbol for"
   tags: [gismu]
-  short: "[E:tce* man] is a symbol for [A:tce* man]"
+  short: "[E:tce* man] is a symbol for [A:tce* man]."
   notes: "From Lojban 'sinxa'"
 
 # -----
@@ -6988,6 +6980,14 @@ en tu pini smolin:
   notes: |
     Compound refers to the 4-seasons system that switches between the north and south hemisphere.
   see_also: ["smolen", "smolan", "smolon", "smolun"]
+
+e zmiri kunu:
+  id: 87zidjh3jq
+  family: "C"
+  gloss: "obliged to:"
+  tags: [gismu]
+  short: "[E:tce* pan] feels obligated to make or keep [A:()] true."
+  notes: "From Lojban 'ei'"
 
 # Family descriptions
 _family:
