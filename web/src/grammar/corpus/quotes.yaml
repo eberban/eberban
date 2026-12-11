@@ -65,6 +65,16 @@
   shape: "(a): co(bar)[a ] b ]-E"
   note: delimited foreign quote, a lone ] does not end it
 
+- text: "co [quixotic xylophone]"
+  shape: "(a): co[quixotic xylophone]-E"
+  no_warning: true
+  note: q, w, x and y inside a foreign quote are content, not spaces
+
+- text: "co bu[why ] wax]bu"
+  shape: "(a): co(bu)[why ] wax]-E"
+  no_warning: true
+  note: q, w, x and y inside a delimited foreign quote are content, not spaces
+
 - text: "coi"
   shape: "(a): coi-E"
 
@@ -74,7 +84,26 @@
 - text: "co bar[unclosed"
   error: "Unclosed foreign quote"
 
+- text: "co bu [x]bu"
+  error: "No space is allowed between the delimiter word and ["
+  note: the delimiter word is glued to the opening bracket
+
 - text: "a mi dona co [x ra y] a mo"
   shape: "a: mi-E > dona-A > co[x ra y]-E | a: mo-E"
   note: ra inside a closed foreign quote does not erase
   source: refgram logic/sentences.md
+
+- text: "co zao[a]qa]zao"
+  shape: "(a): co(zao)[a]qa]-E"
+  note: reading the text after an inner ] as a candidate delimiter must not leak its letter error
+
+- text: "ca do cai"
+  shape: "(a): ca{do: <empty>}-E"
+  note: a quoted text may hold only language flags
+
+- text: "ca cai"
+  shape: "(a): ca{<empty>}-E"
+
+- text: "ca do a"
+  error: "A chain must contain at least one"
+  note: an empty chain after a quoted starter is still reported

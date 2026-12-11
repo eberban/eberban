@@ -1,4 +1,4 @@
-// EBERBAN GRAMMAR - v0.67.1
+// EBERBAN GRAMMAR - v0.67.5
 
 // Conventions:
 // - E_ prefixed rules match forbidden patterns that should halt parsing and report
@@ -28,14 +28,37 @@
 	var warnings = [];
     var pending_error = null;
     var gram_quote_nesting = 0;
-    // Pending error saved at the start of each open grammatical quote (see GrammaticalQuote).
-    var quote_pending_errors = [];
+    // Pending errors saved before speculative attempts, restored when their result is discarded
+    // (see Text and ForeignQuoteEscaped).
+    var saved_pending_errors = [];
+    // Content spans of foreign quotes, as [start, end) offsets.
+    var foreign_quote_spans = [];
 
     // Add warning to the warnings list
     function warn(msg) {
     	warnings.push({
         	message: msg,
             location: location()
+        })
+    }
+
+    // Add a warning that is dropped when its location is inside a foreign quote.
+    function warn_outside_foreign_quotes(msg) {
+        warnings.push({
+            message: msg,
+            location: location(),
+            outside_foreign_quotes: true
+        })
+    }
+
+    // Final warnings: those flagged outside foreign quotes are dropped when inside one.
+    function final_warnings() {
+        return warnings.filter(w => {
+            var flagged = w.outside_foreign_quotes;
+            delete w.outside_foreign_quotes;
+            if(!flagged) return true;
+            var offset = w.location.start.offset;
+            return !foreign_quote_spans.some(([start, end]) => start <= offset && offset < end);
         })
     }
 
@@ -63,9 +86,12 @@
     }
 
 
-    function stringify_word(word) {
+    // An attached compound prefix (written right after the outer prefix) keeps its i vowel;
+    // a standalone one is spelled with e.
+    function stringify_word(word, attached = false) {
         if(word.family == "Compound") {
-            return `${word.prefix} ${word.content.map(stringify_word).join(" ")}`
+            var prefix = attached ? word.prefix : word.prefix.replace(/^i/, "e");
+            return stringify_compound(prefix, word.content, word.postfix)
         }
 
         if(word.family == "FFVariable") {
@@ -87,6 +113,32 @@
         }
 
         return "<unknown word type>"
+    }
+
+    // A first component with an i prefix stays attached when the outer prefix ends with e.
+    function stringify_compound(prefix, content, postfix) {
+        var [first, ...rest] = content;
+        var head = first.family == "Compound" && first.prefix.startsWith("i") && prefix.endsWith("e")
+            ? prefix + stringify_word(first, true)
+            : `${prefix} ${stringify_word(first)}`;
+        return [head, ...rest.map(w => stringify_word(w)), ...(postfix ? [postfix] : [])].join(" ")
+    }
+
+    // Source span of the current rule, as [start, end) character offsets
+    function span() {
+        var l = location();
+        return [l.start.offset, l.end.offset]
+    }
+
+    // Classify a parsed particle word into its family
+    function fam(x, family) {
+        return { family, word: x.word, span: x.span }
+    }
+
+    // Structural equality ignoring source spans
+    function same_structure(a, b) {
+        var no_span = (k, v) => k === "span" ? undefined : v;
+        return JSON.stringify(a, no_span) === JSON.stringify(b, no_span)
     }
 
     // Annotate word with extra fields pre/post if they are not empty arrays
@@ -125,6 +177,18 @@
 
         return false;
     }
+
+    // Push the pending error onto the save stack, before a speculative attempt.
+    function save_pending_error() {
+        saved_pending_errors.push(pending_error);
+        return true;
+    }
+
+    // Pop the matching save; when discard is true, drop errors queued since by restoring it.
+    function end_saved_pending_error(discard) {
+        var saved = saved_pending_errors.pop();
+        if(discard) pending_error = saved;
+    }
 }
 
 // Actually report pending error if it has not been erased.
@@ -134,7 +198,8 @@ MainWithError = @MainWithWarnings &{
 }
 // Add collected warnings to matched text.
 MainWithWarnings = main:RootText {
-    if(warnings?.length > 0) main.warnings = warnings;
+    var kept = final_warnings();
+    if(kept.length > 0) main.warnings = kept;
     return main
 }
 
@@ -156,7 +221,15 @@ E_UnmatchedResume = PA_Free chain:ChainVerbAndBinds &{ return err(
 // Main text rule, which can be nested inside quotes.
 // Match language flags, text prefixes and paragraphs.
 Text = Spaces? EOF { return {} } // allow empty text
-    / flags:LanguageFlags paras:Paragraphs? Spaces?
+    / &{ return save_pending_error() }
+    flags:LanguageFlags paras:Paragraphs? Spaces?
+    // Text without paragraphs is valid. The failed attempt at a first sentence may have queued an
+    // error (an empty chain); drop it unless it points past the end of this text.
+    &{
+        end_saved_pending_error(paras == null && pending_error != null
+            && pending_error.location.start.offset <= location().start.offset);
+        return true
+    }
     {
         var res = {};
 
@@ -201,6 +274,10 @@ SentenceErasedInvalid =
     // Inside a grammatical quote, structures that can elide CAI ends the previous sentence and then should
     // not be considered invalid and erased with RA
     !(GrammaticalQuoteTerminatorElider &{return gram_quote_nesting != 0})
+    // Check silently that an RA follows before scanning to it. Without RA, the scan
+    // would fail at the end of the text, and as the furthest failure it would hide
+    // the real error.
+    &((!SentenceEraser .)* SentenceEraser)
     starter:SentenceStarter? rest:(!SentenceEraser @.)* eraser:SentenceEraser
     // Erased sentence, discard any error and return the erased "sentence"
     &{ pending_error = null; return true }
@@ -256,8 +333,7 @@ ChainInner = ChainNegation
         // verb. If that'es not the case, do not match so that this step finish matching
         // and it tries to match again on the immediatly higher step.
         &{
-            // Can we do this without JSON.stringify?!
-            return JSON.stringify(chain.verb) === JSON.stringify(resume_chain.verb)
+            return same_structure(chain.verb, resume_chain.verb)
         }
         resume_next:ChainInner?
         {
@@ -277,7 +353,7 @@ ChainInner = ChainNegation
         return chain
     }
 
-ChainVerbAndBinds = select:(@SI_Free !E_SelectEmpty)? verb:ChainVerb exp:ExplicitBindGroup*
+ChainVerbAndBinds = select:Select? !E_SelectEmpty verb:ChainVerb exp:ExplicitBindGroup*
     {
         var chain = { }
 
@@ -321,7 +397,7 @@ ChainVerb = verb:(ChainVerbModified / ChainVerbSelect) post:FreePostfix*
             verb.post = post;
         return verb
     }
-ChainVerbModified = modifiers:(ZI_Free (@SI_Free !E_SelectEmpty)?)+ !E_ModifiedEmpty modified:(ChainVerbModified / ChainVerbSelect)
+ChainVerbModified = modifiers:(ZI_Free Select? !E_SelectEmpty)+ !E_ModifiedEmpty modified:(ChainVerbModified / ChainVerbSelect)
     {
         var res = { ...modified }
 
@@ -339,7 +415,9 @@ ChainVerbModified = modifiers:(ZI_Free (@SI_Free !E_SelectEmpty)?)+ !E_ModifiedE
 ChainVerbSelect = VerbDefinableUsage / VerbInlineAssignment / KI_Free / BA_Free / MI_Free
     / VerbQuote / VerbEnum / BorrowingGroup / Number
 
-E_SelectEmpty = !ChainVerb &{ return err("SI must be followed by a verb")}
+// SI is only read as a selection when a verb follows it.
+Select = @SI_Free &ChainVerb
+E_SelectEmpty = !ChainVerb SI_Free !ChainVerb &{ return err("SI must be followed by a verb")}
 E_ModifiedEmpty = !ChainVerb &{ return err("ZI must be followed by a verb")}
 
 // # Definable =======================================
@@ -374,17 +452,9 @@ GrammaticalQuote =
     &{ gram_quote_nesting++; return true }
     // hack to decrement quote nesting regardless of parsing success
     text:(
-        &{ quote_pending_errors.push(pending_error); return true }
         @Text &{ gram_quote_nesting--; return true}
         / &{ gram_quote_nesting--; return false}
     )
-    // An empty quote is valid. The failed attempt at a first sentence may have queued an
-    // error (an empty chain); drop it by restoring the error state from before the quote.
-    &{
-        var before = quote_pending_errors.pop();
-        if (text.paragraphs == null) pending_error = before;
-        return true
-    }
     end:CAI_Elidible
 
     // Warning if non-final quote terminator CAI is elided and text contains multiple sentences
@@ -422,18 +492,33 @@ ForeignQuote = (ForeignQuoteElided / ForeignQuoteSimple / ForeignQuoteEscaped)
 ForeignQuoteElided = start:COI_Free { return { kind: "Foreign Quote", particle: start}}
 ForeignQuoteSimple = start:CO_Free
     (!QuoteMarkStart SpaceChar)*
-    QuoteMarkStart content:(!QuoteMarkEnd @.)* !E_UnclosedForeignQuote end:QuoteMarkEnd
-    { return { kind: "ForeignQuote", start, content: content.join("")}}
-ForeignQuoteEscaped = start:CO_Free Spaces? mark_start:NativeForm QuoteMarkStart
+    QuoteMarkStart from:Offset content:(!QuoteMarkEnd @.)* to:Offset !E_UnclosedForeignQuote end:QuoteMarkEnd
+    {
+        foreign_quote_spans.push([from, to]);
+        return { kind: "ForeignQuote", start, content: content.join("")}
+    }
+ForeignQuoteEscaped = start:CO_Free Spaces? mark_start:NativeForm !E_SpacedQuoteMarkStart QuoteMarkStart from:Offset
     content:(
-        !(QuoteMarkEnd mark_end:NativeWord &{ return mark_start == mark_end.word })
+        !(
+            &{ return save_pending_error() }
+            (
+                QuoteMarkEnd mark_end:NativeWord &{ return mark_start == mark_end.word }
+                &{ end_saved_pending_error(true); return true }
+                / &{ end_saved_pending_error(true); return false }
+            )
+        )
         @.
     )*
+    to:Offset
     !E_UnclosedForeignQuote
     QuoteMarkEnd mark_end:NativeWord &{ return mark_start == mark_end.word }
-    { return { kind: "ForeignQuote", start, delim: mark_start, content: content.join("")}}
+    {
+        foreign_quote_spans.push([from, to]);
+        return { kind: "ForeignQuote", start, delim: mark_start, content: content.join("")}
+    }
 
 E_UnclosedForeignQuote = EOF &{ return err("Unclosed foreign quote (missing ])") }
+E_SpacedQuoteMarkStart = (!QuoteMarkStart SpaceChar)+ &QuoteMarkStart &{ return err("No space is allowed between the delimiter word and [") }
 
 SpellingQuote = starter:CE_Free !E_SpellingEmpty items:SpellingQuoteItem+ end:CEI_Free { return { kind: "Spelling Quote", starter, items, end } }
 E_SpellingEmpty = !SpellingQuoteItem &{ return err("A spelling quote needs at least one unit") }
@@ -537,7 +622,7 @@ BorrowingGroup = x:(Spaces? @Borrowing)+ y:BE_Elidible { return { kind: "Borrowi
 FreePrefix "free prefix" = FreeMetadata
 FreePostfix "free postfix" = FreeInterjection / FreeParenthetical
 
-FreeInterjection = tag:DE_Free select:(@SI_Free !E_SelectEmpty)? verb:(ChainVerbModified / ChainVerbSelect)
+FreeInterjection = tag:DE_Free select:Select? !E_SelectEmpty verb:(ChainVerbModified / ChainVerbSelect)
     { return { kind: "Interjection", tag, select, verb } }
 
 FreeParenthetical = start:DA_Free !E_EmptyParenthetical content:Text !E_UnclosedParenthetical end:DAI_Free
@@ -625,60 +710,60 @@ ClassifiedParticle = A / O / NI
     / JI / JE / JA / JO / JU
     / KI / GI
 
-A   = &ParticleWord        &(OH &a ParticleFormNAOX OH &PostWord)    x:ParticleWord { return { family:"A", word: x.word }}
-O   = &ParticleWord        &(OH &o ParticleFormNAOX OH &PostWord)    x:ParticleWord { return { family:"O", word: x.word }}
-NI  = &ParticleWord        &(OH &n ParticleFormNAOX OH &PostWord)    x:ParticleWord { return { family:"NI", word: x.word }}
+A   = &ParticleWord        &(OH &a ParticleFormNAOX OH &PostWord)    x:ParticleWord { return fam(x, "A") }
+O   = &ParticleWord        &(OH &o ParticleFormNAOX OH &PostWord)    x:ParticleWord { return fam(x, "O") }
+NI  = &ParticleWord        &(OH &n ParticleFormNAOX OH &PostWord)    x:ParticleWord { return fam(x, "NI") }
 
-MI  = &ParticleWord        &(OH m OH Vhowels OH &PostWord)           x:ParticleWord { return { family:"MI", word: x.word }}
+MI  = &ParticleWord        &(OH m OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "MI") }
 
-PI  = &ParticleWord        &(OH p OH &i Vhowels OH &PostWord)        x:ParticleWord { return { family:"PI", word: x.word }}
-PE  = &ParticleWord !(PEI) &(OH p OH &e Vhowels OH &PostWord)        x:ParticleWord { return { family:"PE", word: x.word }}
-PEI = &ParticleWord        &(OH p OH e OH i OH &PostWord)            x:ParticleWord { return { family:"PEI", word: x.word }}
-PA  = &ParticleWord        &(OH p OH &a Vhowels OH &PostWord)        x:ParticleWord { return { family:"PA", word: x.word }}
-PO  = &ParticleWord        &(OH p OH &o Vhowels OH &PostWord)        x:ParticleWord { return { family:"PO", word: x.word }}
-PU  = &ParticleWord        &(OH p OH &u Vhowels OH &PostWord)        x:ParticleWord { return { family:"PU", word: x.word }}
+PI  = &ParticleWord        &(OH p OH &i Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "PI") }
+PE  = &ParticleWord !(PEI) &(OH p OH &e Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "PE") }
+PEI = &ParticleWord        &(OH p OH e OH i OH &PostWord)            x:ParticleWord { return fam(x, "PEI") }
+PA  = &ParticleWord        &(OH p OH &a Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "PA") }
+PO  = &ParticleWord        &(OH p OH &o Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "PO") }
+PU  = &ParticleWord        &(OH p OH &u Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "PU") }
 
-BI  = &ParticleWord        &(OH b OH &i Vhowels OH &PostWord)        x:ParticleWord { return { family:"BI", word: x.word }}
-BE  = &ParticleWord        &(OH b OH &e Vhowels OH &PostWord)        x:ParticleWord { return { family:"BE", word: x.word }}
-BA  = &ParticleWord        &(OH b OH &a Vhowels OH &PostWord)        x:ParticleWord { return { family:"BA", word: x.word }}
-BO  = &ParticleWord        &(OH b OH &o Vhowels OH &PostWord)        x:ParticleWord { return { family:"BO", word: x.word }}
-BU  = &ParticleWord        &(OH b OH &u Vhowels OH &PostWord)        x:ParticleWord { return { family:"BU", word: x.word }}
+BI  = &ParticleWord        &(OH b OH &i Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "BI") }
+BE  = &ParticleWord        &(OH b OH &e Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "BE") }
+BA  = &ParticleWord        &(OH b OH &a Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "BA") }
+BO  = &ParticleWord        &(OH b OH &o Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "BO") }
+BU  = &ParticleWord        &(OH b OH &u Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "BU") }
 
-FI  = &ParticleWord        &(OH f OH Vhowels OH &PostWord)           x:ParticleWord { return { family:"FI", word: x.word }}
-VI  = &ParticleWord !(VEI) &(OH v OH Vhowels OH &PostWord)           x:ParticleWord { return { family:"VE", word: x.word }}
-VEI = &ParticleWord        &(OH v OH e OH i OH &PostWord)            x:ParticleWord { return { family:"VEI", word: x.word }}
+FI  = &ParticleWord        &(OH f OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "FI") }
+VI  = &ParticleWord !(VEI) &(OH v OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "VE") }
+VEI = &ParticleWord        &(OH v OH e OH i OH &PostWord)            x:ParticleWord { return fam(x, "VEI") }
 
 TI = W_TIMinusSymbol? @TI_Symbol W_TIMinusSymbol? W_TIMathSymbols? / TI_Word
-TI_Word = &ParticleWord    &(OH t OH Vhowels OH &PostWord)           x:ParticleWord { return { family:"TI", word: x.word }}
-TI_Symbol = x:DigitSymbol                                                           { return { family:"TI", symbol: x }}
+TI_Word = &ParticleWord    &(OH t OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "TI") }
+TI_Symbol = x:DigitSymbol                                                           { return { family:"TI", symbol: x, span: span() }}
 
-DI  = &ParticleWord        &(OH d OH &i Vhowels OH &PostWord)        x:ParticleWord { return { family:"DI", word: x.word }}
-DE  = &ParticleWord        &(OH d OH &e Vhowels OH &PostWord)        x:ParticleWord { return { family:"DE", word: x.word }}
-DA  = &ParticleWord !(DAI) &(OH d OH &a Vhowels OH &PostWord)        x:ParticleWord { return { family:"DA", word: x.word }}
-DAI = &ParticleWord        &(OH d OH a OH i OH &PostWord)            x:ParticleWord { return { family:"DAI", word: x.word }}
-DO  = &ParticleWord        &(OH d OH &o Vhowels OH &PostWord)        x:ParticleWord { return { family:"DO", word: x.word }}
-DU  = &ParticleWord        &(OH d OH &u Vhowels OH &PostWord)        x:ParticleWord { return { family:"DU", word: x.word }}
+DI  = &ParticleWord        &(OH d OH &i Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "DI") }
+DE  = &ParticleWord        &(OH d OH &e Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "DE") }
+DA  = &ParticleWord !(DAI) &(OH d OH &a Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "DA") }
+DAI = &ParticleWord        &(OH d OH a OH i OH &PostWord)            x:ParticleWord { return fam(x, "DAI") }
+DO  = &ParticleWord        &(OH d OH &o Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "DO") }
+DU  = &ParticleWord        &(OH d OH &u Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "DU") }
 
-SI  = &ParticleWord        &(OH s OH Vhowels OH &PostWord)           x:ParticleWord { return { family:"SI", word: x.word }}
-ZI  = &ParticleWord        &(OH z OH Vhowels OH &PostWord)           x:ParticleWord { return { family:"ZI", word: x.word }}
+SI  = &ParticleWord        &(OH s OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "SI") }
+ZI  = &ParticleWord        &(OH z OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "ZI") }
 
-CI  = &ParticleWord        &(OH c OH &i Vhowels OH &PostWord)        x:ParticleWord { return { family:"CI", word: x.word }}
-CE  = &ParticleWord !(CEI) &(OH c OH &e Vhowels OH &PostWord)        x:ParticleWord { return { family:"CE", word: x.word }}
-CEI = &ParticleWord        &(OH c OH e OH i OH &PostWord)            x:ParticleWord { return { family:"CEI", word: x.word }}
-CA  = &ParticleWord !(CAI) &(OH c OH &a Vhowels OH &PostWord)        x:ParticleWord { return { family:"CA", word: x.word }}
-CAI = &ParticleWord        &(OH c OH a OH i OH &PostWord)            x:ParticleWord { return { family:"CAI", word: x.word }}
-CO  = &ParticleWord !(COI) &(OH c OH &o Vhowels OH &PostWord)        x:ParticleWord { return { family:"CO", word: x.word }}
-COI = &ParticleWord        &(OH c OH o OH i OH &PostWord)            x:ParticleWord { return { family:"COI", word: x.word }}
-CU  = &ParticleWord        &(OH c OH &u Vhowels OH &PostWord)        x:ParticleWord { return { family:"CU", word: x.word }}
+CI  = &ParticleWord        &(OH c OH &i Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "CI") }
+CE  = &ParticleWord !(CEI) &(OH c OH &e Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "CE") }
+CEI = &ParticleWord        &(OH c OH e OH i OH &PostWord)            x:ParticleWord { return fam(x, "CEI") }
+CA  = &ParticleWord !(CAI) &(OH c OH &a Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "CA") }
+CAI = &ParticleWord        &(OH c OH a OH i OH &PostWord)            x:ParticleWord { return fam(x, "CAI") }
+CO  = &ParticleWord !(COI) &(OH c OH &o Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "CO") }
+COI = &ParticleWord        &(OH c OH o OH i OH &PostWord)            x:ParticleWord { return fam(x, "COI") }
+CU  = &ParticleWord        &(OH c OH &u Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "CU") }
 
-JI  = &ParticleWord        &(OH j OH &i Vhowels OH &PostWord)        x:ParticleWord { return { family:"JI", word: x.word }}
-JE  = &ParticleWord        &(OH j OH &e Vhowels OH &PostWord)        x:ParticleWord { return { family:"JE", word: x.word }}
-JA  = &ParticleWord        &(OH j OH &a Vhowels OH &PostWord)        x:ParticleWord { return { family:"JA", word: x.word }}
-JO  = &ParticleWord        &(OH j OH &o Vhowels OH &PostWord)        x:ParticleWord { return { family:"JO", word: x.word }}
-JU  = &ParticleWord        &(OH j OH &u Vhowels OH &PostWord)        x:ParticleWord { return { family:"JU", word: x.word }}
+JI  = &ParticleWord        &(OH j OH &i Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "JI") }
+JE  = &ParticleWord        &(OH j OH &e Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "JE") }
+JA  = &ParticleWord        &(OH j OH &a Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "JA") }
+JO  = &ParticleWord        &(OH j OH &o Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "JO") }
+JU  = &ParticleWord        &(OH j OH &u Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "JU") }
 
-KI  = &ParticleWord        &(OH k OH Vhowels OH &PostWord)           x:ParticleWord { return { family:"KI", word: x.word }}
-GI  = &ParticleWord        &(OH g OH Vhowels OH &PostWord)           x:ParticleWord { return { family:"GI", word: x.word }}
+KI  = &ParticleWord        &(OH k OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "KI") }
+GI  = &ParticleWord        &(OH g OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "GI") }
 
 W_TIMinusSymbol = &HyphenChar OH { warn(
 `Eberban doesn't support minus sign symbol and this is considered an hyphen, which is not allowed here.
@@ -694,11 +779,11 @@ Uuse appropriate verb to perform mathematical operation.`
 Compound "compound" = W_HyphenPreWord? !i @CompoundInner
 CompoundInner = CompoundN / Compound3 / Compound2
 Compound2 = v:(e/i) W_CompoundPrefixPostHyphen?
-    list:CompoundWord|2| { return { family: "Compound", prefix: v, content: list }}
+    list:CompoundWord|2| { return { family: "Compound", prefix: v, content: list, span: span() }}
 Compound3 = v:(e/i) W_CompoundHyphenInPrefix? W_CompoundIAfterSonorant? n W_CompoundPrefixPostHyphen?
-    list:CompoundWord|3| { return { family: "Compound", prefix: v + "n", content: list }}
+    list:CompoundWord|3| { return { family: "Compound", prefix: v + "n", content: list, span: span() }}
 CompoundN = v:(e/i) W_CompoundHyphenInPrefix? W_CompoundIAfterSonorant? r W_CompoundPrefixPostHyphen?
-    list:(!CompoundNEnd @CompoundWord)* CompoundNEnd
+    list:(!CompoundNEnd @CompoundWord)* end:CompoundNEnd
     &{
         if (list.length == 0)
             return err(`Empty compounds are not allowed`)
@@ -707,14 +792,16 @@ CompoundN = v:(e/i) W_CompoundHyphenInPrefix? W_CompoundIAfterSonorant? r W_Comp
         if (list.length == 1) {
             warn(`Don't use compounds of size 1, directly use the word "${stringify_word(list[0])}" instead`);
         } else if (list.length == 2) {
-            warn(`Use fixed-size compound "${v} ${list.map(stringify_word).join(" ")}" instead`);
+            warn(`Use fixed-size compound "${stringify_compound(v, list)}" instead`);
         } else if (list.length == 3) {
-            warn(`Use fixed-size compound "${v}n ${list.map(stringify_word).join(" ")}" instead`);
+            warn(`Use fixed-size compound "${stringify_compound(v + "n", list)}" instead`);
         }
 
-        return { family: "Compound", prefix: v + "r", content: list, postfix: "e" }
+        return { family: "Compound", prefix: v + "r", content: list, postfix: "e", span: [span()[0], end] }
     }
-CompoundNEnd = Spaces W_HyphenPreWord? e W_HyphenPostWord? Spaces
+// Returns the offset after the closing e, before the trailing spaces
+CompoundNEnd = Spaces W_HyphenPreWord? e W_HyphenPostWord? end:Offset Spaces { return end }
+Offset = "" { return location().start.offset }
 CompoundWord = !E_SpacedIPrefix Spaces? !E_IncompleteCompound @(CompoundInner / Borrowing / NativeWord)
 
 E_SpacedIPrefix = Spaces i &{ return err(
@@ -739,14 +826,14 @@ FreeformVariable "freeform variable" =
         / W_FreeformVariablePrefixHyphen? W_IInitialFreeformVariable?
     )
     x:FreeformContent W_HyphenPostWord? FreeformEnd
-    { return { family:"FFVariable", prefix: "i", content: recur_join(x) } }
+    { return { family:"FFVariable", prefix: "i", content: recur_join(x), span: span() } }
 Borrowing "borrowing" =
     W_BorrowingVariablePreHyphen? u
     (   Spaces W_BorrowingPrefixHyphen?
         / W_BorrowingPrefixHyphen? W_UInitialBorrowing?
     )
     x:FreeformContent W_HyphenPostWord? FreeformEnd
-    { return { family:"Borrowing", prefix: "u", content: recur_join(x) } }
+    { return { family:"Borrowing", prefix: "u", content: recur_join(x), span: span() } }
 FreeformContent =
     (FreeformConsonants W_HyphenAfterMedialOrTriplet?/ h W_FreeformHyphenAfterH?)?
     Vhowels
@@ -801,7 +888,7 @@ E_FreeformMultiConsonentsEnding = Consonant OH Consonant &{ return err(
 NativeWord = RootWord / ParticleWord
 NativeForm = RootForm / ParticleForm
 
-ParticleWord "particle" = x:ParticleForm &PostWord { return { family:"Particle", word: x}}
+ParticleWord "particle" = x:ParticleForm &PostWord { return { family:"Particle", word: x, span: span() }}
 ParticleForm = W_HyphenPreWord?
 	x:(ParticleFormCV / ParticleFormNAOX)
     W_HyphenPostWord?
@@ -816,10 +903,14 @@ ParticleFormNAOX =
 	@(n W_HyphenAfterInitial?/ &a / &o)
     @Vhowels
     @SonorantThenVhowels*
+    !E_ParticleSonorantPair
     W_HyphenBeforeFinalSonorant? @Sonorant?
     !MedialPair
 
-RootWord "root" = x:RootForm &PostWord { return { family:"Root", word: x}}
+E_ParticleSonorantPair = x:Sonorant OH y:Sonorant
+	&{ return err(`"${x}${y}": two sonorants cannot follow each other in a particle (words starting with n, a or o are always particles, never roots)`) }
+
+RootWord "root" = x:RootForm &PostWord { return { family:"Root", word: x, span: span() }}
 RootForm = !Sonorant W_HyphenPreWord? !E_RootStartsWithMedialPair
 	x:(RootFormCVX / RootFormCVS / RootFormCCVX)
     W_HyphenPostWord?
@@ -843,8 +934,11 @@ RootFormCCVX =
     @RootMedialOrSonorantThenVowels*
     W_HyphenBeforeFinalSonorant? @Sonorant?
 
-RootMedialOrSonorantThenVowels = RootMedialThenVhowels / SonorantThenVhowels
-SonorantThenVhowels = OH Sonorant !Sonorant W_HyphenAfterMedialSonorant? Vhowels
+RootMedialOrSonorantThenVowels = RootMedialThenVhowels / SonorantThenVhowels / E_InvalidMedialPair
+// An initial pair after a vowel starts the next word; any other pair is invalid.
+E_InvalidMedialPair = !Sonorant !Initial x:Consonant OH y:Consonant
+	&{ return err(`"${x}${y}" is not a valid pair inside a root: it is neither a medial pair nor an initial pair starting the next word`) }
+SonorantThenVhowels = OH @Sonorant !Sonorant W_HyphenAfterMedialSonorant? @Vhowels
 RootMedialThenVhowels = W_HyphenBeforeMedialOrTriplet? RootMedialOrTriplet W_HyphenAfterMedialOrTriplet? Vhowels
 
 W_HyphenAfterInitial = &HyphenChar OH { warn(
@@ -870,7 +964,7 @@ If needed, hyphen before this syllable.`
 )}
 
 W_HyphenPreWord = &HyphenChar OH { warn("Hyphen is not allowed at the start of a word" ) }
-W_HyphenPostWord = &HyphenChar OH { warn("Hyphen is not allowed at the end of a word" ) }
+W_HyphenPostWord = &HyphenChar OH &PostWord { warn("Hyphen is not allowed at the end of a word" ) }
 
 PostWord = !Sonorant &Consonant / DigitSymbol / Spaces
 
@@ -907,7 +1001,6 @@ E_NoVowelAfterH = h OH !Vowel &{ return err("h can only appear between vowels") 
 
 // # Triplets ================================
 
-FreeformMedialOrTriplet = RootMedialOrTriplet / @Sonorant OH @MedialPair
 RootMedialOrTriplet = !Sonorant TripletRoot / MedialPair
 
 // A triplet fits one of these shapes:
@@ -918,9 +1011,9 @@ RootMedialOrTriplet = !Sonorant TripletRoot / MedialPair
 TripletRoot     = TripletMedialInitial / TripletOnsetLiquid / TripletInvalid_Root
 TripletFreeform = TripletMedialInitial / TripletOnsetLiquid / TripletSonorantX_Freeform / TripletInvalid_Freeform
 
-TripletMedialInitial      = &MedialPair &(Consonant Initial)          tri:TripletMatch { return tri.join("") }
-TripletOnsetLiquid        = &(MedialPair / Initial)
-                            &(Consonant !(m / Sonorant) Consonant Liquid) tri:TripletMatch { return tri.join("") }
+TripletMedialInitial      = &MedialPair &(Consonant OH InitialVoiced) tri:TripletMatch { return tri.join("") }
+TripletOnsetLiquid        = &(MedialPair / InitialVoiced)
+                            &(Consonant OH !(m / Sonorant) Consonant OH Liquid) tri:TripletMatch { return tri.join("") }
 TripletSonorantX_Freeform = &Sonorant !E_TripletYZ_SonorantX          tri:TripletMatch { return tri.join("") }
 
 TripletInvalid_Root     = &TripletMatch !E_TripletInvalid_Root     tri:TripletMatch { return tri.join("") }
@@ -937,18 +1030,18 @@ E_TripletYZ_SonorantX = Consonant !Initial !MedialCSonorant x:Consonant OH y:Con
 
 E_TripletInvalid_Root =
 	// Y = m: specific rejection
-	&(MedialPair / Initial) x:Consonant m OH z:Consonant
+	&(MedialPair / InitialVoiced) x:Consonant OH m OH z:Consonant
 		&{ return err(`Triplet XYZ where Y is m is not allowed (m + sonorant is hard to utter), but is ${x}m${z}`) }
 	// XY is neither a medial nor an initial pair
-	/ !(MedialPair / Initial) x:Consonant OH y:Consonant
+	/ !(MedialPair / InitialVoiced) x:Consonant OH y:Consonant
 		&{ return err(`In roots, triplet XYZ requires XY to be a medial pair or an initial pair, but ${x}${y} isn't`) }
 	// XY is valid but YZ doesn't fit either allowed shape
 	/ x:Consonant OH y:Consonant OH z:Consonant
 		&{ return err(`Triplet XYZ ${x}${y}${z} doesn't fit any valid shape: either XY is a medial pair with YZ an initial pair, or XY is a medial/initial pair with Z a liquid (r or l)`) }
 E_TripletInvalid_Freeform =
-	&(MedialPair / Initial) x:Consonant m OH z:Consonant
+	&(MedialPair / InitialVoiced) x:Consonant OH m OH z:Consonant
 		&{ return err(`Triplet XYZ where Y is m is not allowed (m + sonorant is hard to utter), but is ${x}m${z}`) }
-	/ !(MedialPair / Initial / Sonorant) x:Consonant OH y:Consonant
+	/ !(MedialPair / InitialVoiced / Sonorant) x:Consonant OH y:Consonant
 		&{ return err(`Triplet XYZ requires XY to be a medial pair, an initial pair, or X to be a sonorant, but ${x}${y} isn't`) }
 	/ x:Consonant OH y:Consonant OH z:Consonant
 		&{ return err(`Triplet XYZ ${x}${y}${z} doesn't fit any valid shape`) }
@@ -972,8 +1065,13 @@ InitialPair "initial pair" =
 Initial =
 	@(Plosive / f / v) OH @Sibilant
     / @Sibilant OH @Other
+// Initial pair shape with matching voicing, checked without queuing an error.
+InitialVoiced = !(Voiced OH Unvoiced / Unvoiced OH Voiced) @Initial
 
-E_InvalidPairs = E_PairVoiceness1 / E_PairVoiceness2 / E_SibilantPair
+E_InvalidPairs = E_DoubledPair / E_PairVoiceness1 / E_PairVoiceness2 / E_SibilantPair
+// Repeated letters merge, so the same consonant twice in a row is only seen across a hyphen.
+E_DoubledPair = x:Consonant OH y:Consonant
+	&{ return x === y ? err(`${x}-${y} is an invalid pair because both consonants are the same`) : false }
 E_PairVoiceness1 = x:Voiced OH y:Unvoiced
 	&{ return err(`${x}${y} is an invalid pair because consonants don't have the same voiceness`)}
 E_PairVoiceness2 = x:Unvoiced OH y:Voiced
@@ -988,13 +1086,13 @@ Plosive = t / d / k / g / p / b
 Sibilant = c / s / j / z
 Sonorant = n / r / l
 
-Consonant = !E_OtherLatinLetters @(Voiced / Unvoiced / Liquid / Nasal)
+Consonant = @(Voiced / Unvoiced / Liquid / Nasal)
 Nasal = m / n
 Liquid = l / r
 Voiced = b / d / g / v / z / j
 Unvoiced = p / t / k / f / s / c
 
-Vowel = !E_OtherLatinLetters @(i / e / a / o / u)
+Vowel = @(i / e / a / o / u)
 
 // # Erasers ========================================
 
@@ -1030,19 +1128,19 @@ j "j" = [jJ]+ { return "j" }
 g "g" = [gG]+ { return "g" }
 k "k" = [kK]+ { return "k" }
 
-E_OtherLatinLetters = x:[qwxy]i &{ return err(`${x} is not an Eberban letter`) }
-
 // # Spaces / Pause ===========================================
 
 Spaces = SpaceChar+ Hesitation? / EOF
-SpaceChar = !(DigitSymbol / HyphenChar / [a-zA-Z]) .
+SpaceChar = !(DigitSymbol / HyphenChar / EberbanLetter) (W_NonEberbanLetter / .)
+EberbanLetter = [abcdefghijklmnoprstuvzABCDEFGHIJKLMNOPRSTUVZ]
+W_NonEberbanLetter = x:[qwxy]i { warn_outside_foreign_quotes(`${x} is not an Eberban letter and is read as a space`) }
 Hesitation = (n (SpaceChar+ / EOF))+
 
 
 // # Special characters ====================================
 
 OH = (HyphenChar [\n\r]*)? // Optional Hyphen with linebreak support
-HyphenChar = [\u2010\u2014\u002D]
+HyphenChar = [\u2010\u002D]
 
 QuoteMarkStart = "["
 QuoteMarkEnd = "]"
