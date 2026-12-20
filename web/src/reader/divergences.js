@@ -1,6 +1,7 @@
 // Divergences from the PEG grammar decided for the reader. `peg` is `{ tree }` or `{ error }`,
 // `result` is the reader's result.
 
+import * as parser from "../grammar/eberban.peggy.js";
 import { read } from "./reader.ts";
 import { readUnit } from "./words.ts";
 import { wordToken } from "./tokens.ts";
@@ -125,6 +126,27 @@ function erasesFailure(tree, message) {
 function reopensQuote(pegTree, tree) {
     if (!quotesErasure(pegTree)) return false;
     return erasedNodes(tree).some(node => spacedEnds(node.rest, "CAI").some(end => read(`a ${node.rest.slice(0, end)}`).kind === "tree"));
+}
+
+// Whether the PEG, reading the text before some CAI, elided a CAI where the reader keeps the
+// quote open: that CAI then closes nothing for the PEG.
+function closesElidedQuote(text) {
+    return units(text).some(u => {
+        if (u.family !== "CAI") return false;
+        const before = text.slice(0, u.span[0]);
+        const result = read(before);
+        return result.kind === "tree" && decidedDivergence(before, pegResult(before), result) === ELIDED_ONLY_ABOVE;
+    });
+}
+
+function pegResult(text) {
+    try {
+        const { warnings: _, ...tree } = parser.parse(text);
+        return { tree };
+    } catch (e) {
+        if (e instanceof Error) return { error: e.message };
+        throw e;
+    }
 }
 
 function quotesErasure(node) {
@@ -279,6 +301,8 @@ const UNCLOSED_FOREIGN = "Unclosed foreign quote (missing ])";
 const COMPOUND_PREFIX_HYPHEN = /^Hyphen is not allowed (inside the EN\/ER prefix|after the e\/EN\/ER prefix) of a compound/;const UNCLOSED_PARENTHETICAL = "Unclosed parenthetical (missing dai)";
 const UNMATCHED_CLOSER = /^There is no \w+ scope still open for this \w+ to attach to/;
 const NUMBER_ORDER = "Numbers parts must follow order";
+const END_OF_INPUT = "Expected end of input";
+const ELIDED_ONLY_ABOVE = "a terminator is elided only when a structure above takes the word";
 
 // Decided differences that can be removed from the trees: each turns the PEG's tree and the
 // reader's into the same form.
@@ -335,6 +359,7 @@ function structuralDivergence(text, peg, result) {
         if (erasesFailure(result.tree, peg.error)) return "RA recovers from an error of the sentence it erases";
         // The PEG elided CAI right after CA, then failed on the word after the empty quote.
         if (hasFamilyPair(text, "CA", ELIDES_CAI)) return "an empty quote is written ca cai";
+        if (peg.error.startsWith(END_OF_INPUT) && closesElidedQuote(text)) return ELIDED_ONLY_ABOVE;
         return undefined;
     }
     if (result.kind === "tree" && hasWideNegation(peg.tree) && riErasures(peg.tree) < riErasures(result.tree)) return "the PEG drops a chain erased by RI before BI";
@@ -344,7 +369,7 @@ function structuralDivergence(text, peg, result) {
     // The PEG elided CAI before a word from its family alone, then erased that word outside the
     // quote; the reader keeps it in the quote, as no structure outside takes it.
     if (result.kind === "tree" && hasFamily(text, "CA") && erasedRestOutsideQuotes(peg.tree, rest => ELIDES_CAI.includes(units(rest)[0]?.family))) {
-        return "a terminator is elided only when a structure above takes the word";
+        return ELIDED_ONLY_ABOVE;
     }
     // The PEG, failing on the sentence, erased up to a RA inside a foreign quote that was closed
     // after it: the text it erased opens a foreign quote, before or after its `[`. The reader

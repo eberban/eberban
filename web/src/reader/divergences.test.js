@@ -38,6 +38,7 @@ describe("reasons", () => {
         ["a enul mian", "enXX always reads the compound prefix en"],
         ["a -nosre", "a root never starts with a sonorant, even after a hyphen"],
         ["mian ki pa cou [ ra ]", "RA inside a foreign quote is raw text"],
+        ["mi cae ubob pae ra nu ialis cai", "a terminator is elided only when a structure above takes the word"],
     ])("%s: %s", (text, reason) => {
         expect(decidedDivergence(text, pegResult(text), read(text))).toBe(reason);
     });
