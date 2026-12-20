@@ -43,3 +43,7 @@ __dei__ uses this predicate as a metadata tag or _#hashtag_.
 The families __DA__ and __DAI__ have single members __da__ and __dai__
 respectively. __DA__ allows starting a parenthetical note which is ended by
 __DAI__. This note can be any valid eberban text.
+
+If the note is not grammatical, it still ends at the next __dai__ preceded by a space or pause. The
+ungrammatical part, from the start of the sentence where the text stopped being grammatical, is kept
+as is, and a __ra__ inside it erases it.

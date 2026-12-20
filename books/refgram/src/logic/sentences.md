@@ -109,6 +109,21 @@ sentence.
 __ra__ is a special word which erase anything said since the start of the current sentence, initial
 __A/O/NI__ included. It must be surrounded by spaces or pauses.
 
+Several __ra__ in a row (__ra ra__) erase a single sentence. A __ra__ with nothing to erase, such as
+at the very start of the text, erases nothing.
+
+A __ra__ after a paragraph marker __PO__ and before the first sentence of its paragraph erases the
+__PO__ along with its annotations: the text continues the previous paragraph, and its next
+sentence must start with __A/O/NI__. To start a new paragraph, write __PO__ again after __ra__. The
+sentence before the erased __PO__ stays finished.
+
+__ra__ only erases inside the text being read: inside a __ca__ quote or a __da__ parenthetical, it
+erases back to the start of the current sentence of that quote or parenthetical, never past its
+__ca__ or __da__, even if it is not closed yet.
+
+Inside a spelling quote (__ce ... cei__), __ra__ is read as a spelling unit and does not erase: the
+spelling quote must be closed with __cei__ first.
+
 It is able to erase it even if the text is ungrammatical, and will erase anything back to the start
 of the last sentence where the text was still grammatical (this means that an ungrammatical sentence
 followed by grammatically-looking sentences actually just counts as a single ungrammatical
@@ -127,6 +142,8 @@ To erase only a part of a sentence, __RI__ can be used to erase the content of t
 must still be grammatical). If used inside a scope like __VI/PE/..__ and more needs to be erased,
 the chain must be made valid again (by adding a dummy __ma__ for exemple), the scope needs to be
 closed (with __VEI/PEI/..__), and then __RI__ can be used again.
+
+A __DI__ annotation written before __ri__ has nothing to apply to and is ignored.
 
 __VI/PE/..__ can thus also be used as a marker when you think you may make a mistake.
 

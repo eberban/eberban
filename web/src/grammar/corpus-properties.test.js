@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vitest";
 import * as parser from "./eberban.peggy.js";
 import { loadDictionary } from "./dictionary-file.js";
+import { parse as readerParse } from "../reader/parse.ts";
 
 const dictionary = loadDictionary();
 
@@ -13,8 +14,8 @@ function entriesOfFamily(family) {
 }
 
 // Parse "a <text>" and return the single chain step of the single sentence.
-function singleStep(text) {
-    const result = parser.parse(`a ${text}`);
+function singleStep(parse, text) {
+    const result = parse(`a ${text}`);
     const paragraphs = result.paragraphs ?? [];
     expect(paragraphs.length, "one paragraph").toBe(1);
     const sentences = paragraphs[0]?.sentences ?? [];
@@ -30,22 +31,25 @@ const roots = entriesOfFamily("R");
 
 // Self-segregating morphology: two roots written without a space segment back into the same
 // two roots. Roots never start with a sonorant, so no space is required between them.
-describe("two concatenated roots re-segment (self-segregating morphology)", () => {
-    // Deterministic sample: pair each root with a few others chosen by a fixed stride.
-    const strides = [1, 7, 61, 311];
-    const pairs = [];
-    for (let i = 0; i < roots.length; i++) {
-        for (const s of strides) {
-            const j = (i * s + s) % roots.length;
-            if (j !== i) pairs.push([roots[i], roots[j]]);
+// Deterministic sample: pair each root with a few others chosen by a fixed stride.
+const strides = [1, 7, 61, 311];
+const pairs = [];
+for (let i = 0; i < roots.length; i++) {
+    for (const s of strides) {
+        const j = (i * s + s) % roots.length;
+        if (j !== i) pairs.push([roots[i], roots[j]]);
+    }
+}
+
+for (const [parserName, parse] of [["peg", text => parser.parse(text)], ["reader", readerParse]]) {
+    describe(`${parserName}: two concatenated roots re-segment (self-segregating morphology)`, () => {
+        for (const [left, right] of pairs) {
+            it(`${left}${right}`, () => {
+                const step = singleStep(parse, `${left}${right}`);
+                expect(step.verb.word).toBe(left);
+                expect(step.next?.verb?.word).toBe(right);
+                expect(step.next?.next).toBeUndefined();
+            });
         }
-    }
-    for (const [left, right] of pairs) {
-        it(`${left}${right}`, () => {
-            const step = singleStep(`${left}${right}`);
-            expect(step.verb.word).toBe(left);
-            expect(step.next?.verb?.word).toBe(right);
-            expect(step.next?.next).toBeUndefined();
-        });
-    }
-});
+    });
+}

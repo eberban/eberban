@@ -42,8 +42,10 @@ an older particle allocation and is treated here as design input, not as specifi
 
 - Verify morphology and structure with the parser, not by eye: `npm run cli -- parse "<text>"`
   and `npm run cli -- word <w>` from `web/` (build the parser first with `npm run build-peggy`).
-  Regression cases go in the parse corpus, `web/src/grammar/corpus/`.
+  `npm run cli -- --reader parse "<text>"` uses the incremental reader instead.
+  Regression cases go in the parse corpus, `web/src/grammar/corpus/`, run on both parsers.
 - Type roots (`pan`, `man`, `gan`, `gien`, `ski`, `sken`, `skan`) are definition-level. They belong in `short` signatures and definitions, not in example sentences.
 - Vocabulary changes go through `dictionary/en.yaml` with `id: INSERT_WORD_ID` then `npm run ids` in `dictionary/`.
-- The PEG grammar is not to be restructured or replaced. Tooling consumes its output.
+- The PEG grammar is not to be restructured or replaced. Tooling consumes the tree it defines;
+  the incremental reader (`web/src/reader/`) builds the same tree, word by word.
 - Commit format: `<scope>: <verb> <subject>`, see `CONTRIBUTING.md`.

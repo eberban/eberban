@@ -51,6 +51,11 @@
         })
     }
 
+    // A compound prefix EN or ER followed by i, which is written e there.
+    function compoundPrefixI(vowel, size) {
+        return `Compound prefix: write "${vowel}${size}e" instead of "${vowel}${size}i"`;
+    }
+
     // Final warnings: those flagged outside foreign quotes are dropped when inside one.
     function final_warnings() {
         return warnings.filter(w => {
@@ -240,7 +245,7 @@ Text = Spaces? EOF { return {} } // allow empty text
 LanguageFlags = DO_Free*
 
 Paragraphs = head:Paragraph tail:(&PO_Free @Paragraph)* { return [head, ...tail] }
-Paragraph = starter:PO_Free? head:Sentence tail:(&SentenceStarter @Sentence / !PO_Free !DAI_Free SentenceErasedInvalid)*
+Paragraph = starter:PO_Free? head:Sentence tail:(&SentenceStarter @Sentence / !PO_Free !DAI_Free @SentenceErasedInvalid)*
     {
         if(starter != null) return { starter, sentences: [head, ...tail] }
         return { sentences: [head, ...tail] }
@@ -641,7 +646,7 @@ FreeScope = DU_Free
 
 A_Free   = pre:FreePrefix* Spaces? w:A     post:FreePostfix* { return with_free(w, pre, post) }
 O_Free   = pre:FreePrefix* Spaces? w:O     post:FreePostfix* { return with_free(w, pre, post) }
-NI_Free  = pre:FreePrefix* Spaces? w:NI                      { return with_free(w, [], []) }
+NI_Free  = pre:FreePrefix* Spaces? w:NI                      { return with_free(w, pre, []) }
 
 BI_Free  = pre:FreePrefix* Spaces? w:BI    post:FreePostfix* { return with_free(w, pre, post) }
 BE_Free  =                 Spaces? w:BE                      { return with_free(w, [], []) }
@@ -730,7 +735,7 @@ BO  = &ParticleWord        &(OH b OH &o Vhowels OH &PostWord)        x:ParticleW
 BU  = &ParticleWord        &(OH b OH &u Vhowels OH &PostWord)        x:ParticleWord { return fam(x, "BU") }
 
 FI  = &ParticleWord        &(OH f OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "FI") }
-VI  = &ParticleWord !(VEI) &(OH v OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "VE") }
+VI  = &ParticleWord !(VEI) &(OH v OH Vhowels OH &PostWord)           x:ParticleWord { return fam(x, "VI") }
 VEI = &ParticleWord        &(OH v OH e OH i OH &PostWord)            x:ParticleWord { return fam(x, "VEI") }
 
 TI = W_TIMinusSymbol? @TI_Symbol W_TIMinusSymbol? W_TIMathSymbols? / TI_Word
@@ -780,9 +785,9 @@ Compound "compound" = W_HyphenPreWord? !i @CompoundInner
 CompoundInner = CompoundN / Compound3 / Compound2
 Compound2 = v:(e/i) W_CompoundPrefixPostHyphen?
     list:CompoundWord|2| { return { family: "Compound", prefix: v, content: list, span: span() }}
-Compound3 = v:(e/i) W_CompoundHyphenInPrefix? W_CompoundIAfterSonorant? n W_CompoundPrefixPostHyphen?
+Compound3 = v:(e/i) W_CompoundHyphenInPrefix? (&(n i) { warn(compoundPrefixI(v, "n")) })? n W_CompoundPrefixPostHyphen?
     list:CompoundWord|3| { return { family: "Compound", prefix: v + "n", content: list, span: span() }}
-CompoundN = v:(e/i) W_CompoundHyphenInPrefix? W_CompoundIAfterSonorant? r W_CompoundPrefixPostHyphen?
+CompoundN = v:(e/i) W_CompoundHyphenInPrefix? (&(r i) { warn(compoundPrefixI(v, "r")) })? r W_CompoundPrefixPostHyphen?
     list:(!CompoundNEnd @CompoundWord)* end:CompoundNEnd
     &{
         if (list.length == 0)
@@ -816,7 +821,6 @@ W_CompoundPrefixPostHyphen = &HyphenChar OH { warn(
 W_CompoundHyphenInPrefix = &HyphenChar OH &(n/r) { warn(
 `Hyphen is not allowed inside the EN/ER prefix of a compound`
 )}
-W_CompoundIAfterSonorant = &( s:(n/r) i { warn(`Use '${s}e' instead of ${s}i`)} )
 
 // # Freeform words ==================================
 
