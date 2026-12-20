@@ -1,6 +1,6 @@
 // Running a stack of frames: offering a token, and closing every frame as if the text ended.
 
-import { last, missing } from "./frame.ts";
+import { Refusal, defined, last, missing } from "./frame.ts";
 import type { Reading } from "./frame.ts";
 import type { Node, Token } from "../tokens.ts";
 import { ReadError } from "../words.ts";
@@ -23,15 +23,17 @@ export type Fed =
 
 // An error found while offering a token, with the frames still open when it was found.
 // `elidedCloser`: a text let a token out by eliding its closer before the error, so that elision
-// never held.
+// never held. `refused`: the token a text refused, when that is the error.
 export class FrameError extends ReadError {
     readonly frames: Reading[];
     readonly elidedCloser: boolean;
+    readonly refused?: Token;
 
     constructor(error: ReadError, frames: Reading[], elidedCloser: boolean) {
         super(error.message, error.span);
         this.frames = frames;
         this.elidedCloser = elidedCloser;
+        if (error instanceof Refusal) this.refused = error.token;
     }
 }
 
@@ -58,28 +60,39 @@ function feedFrom(token: Token, progress: Progress): Fed {
     const queue: Token[] = [token];
     for (let steps = 0; ; steps++) {
         if (steps > MAX_STEPS_PER_TOKEN) throw new Error(`no frame decided on ${JSON.stringify(token)}`);
-        const current = queue.shift();
-        if (missing(current)) return { kind: "stack", stack, warnings };
         progress.stack = stack;
         const top = last(stack);
         if (missing(top)) throw new Error("offered a token to an empty stack");
 
-        const step = top.accept(current);
+        // A frame that knows its step without a token takes it before the next token.
+        let step = top.settle();
+        let current: Token | undefined;
+        if (missing(step)) {
+            current = queue.shift();
+            if (missing(current)) return { kind: "stack", stack, warnings };
+            step = top.accept(current);
+        }
         const below = stack.slice(0, -1);
         if (step.kind === "consume") {
             stack = [...below, step.frame];
         } else if (step.kind === "push") {
+            if (missing(current)) throw new Error("a frame pushed a child without a token");
             if (stack.reduce((n, frame) => n + frame.depth(), 0) >= MAX_DEPTH) throw new ReadError(TOO_DEEP, current.span);
             stack = [...below, step.frame, step.child.startingAt(current.span)];
             if (step.consumed !== true) queue.unshift(...(step.replay ?? []), current);
         } else {
             warnings.push(...(step.warnings ?? []));
-            if (top.elidesCloserBefore(current)) progress.elidedCloser = true;
+            if (defined(current) && top.elidesCloserBefore(current)) progress.elidedCloser = true;
             const node = (step.frame ?? top).close();
             const parent = last(below);
-            if (missing(parent)) return { kind: "ended", node, leftover: step.replay?.[0] ?? current, warnings, elidedCloser: progress.elidedCloser };
+            const replay = [...(step.replay ?? []), ...(defined(current) ? [current] : [])];
+            if (missing(parent)) {
+                const [leftover] = replay;
+                if (missing(leftover)) throw new Error("the bottom frame closed with no token left");
+                return { kind: "ended", node, leftover, warnings, elidedCloser: progress.elidedCloser };
+            }
             stack = [...below.slice(0, -1), parent.childDone(node)];
-            queue.unshift(...(step.replay ?? []), current);
+            queue.unshift(...replay);
         }
     }
 }

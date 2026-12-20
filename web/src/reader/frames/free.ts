@@ -30,6 +30,10 @@ export class InterjectionFrame extends Frame<InterjectionFrame> {
         return this.with({ verb });
     }
 
+    settle(): Step | undefined {
+        return defined(this.verb) ? refuse() : undefined;
+    }
+
     close(): Node {
         if (missing(this.tag) || missing(this.verb)) return fail("DE must be followed by a verb", this.tag?.span ?? [0, 0]);
         return { kind: "Interjection", tag: this.tag, select: this.verb.select ?? null, verb: this.verb.verb };
@@ -55,6 +59,10 @@ export class ParentheticalFrame extends Frame<ParentheticalFrame> {
 
     childDone(content: Node): Reading {
         return this.with({ content });
+    }
+
+    settle(): Step | undefined {
+        return defined(this.end) ? refuse() : undefined;
     }
 
     close(): Node {

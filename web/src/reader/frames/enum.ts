@@ -88,6 +88,10 @@ export class EnumFrame extends Frame<EnumFrame> {
         return defined(this.negation) ? { wide_negation: this.negation, chain } : { chain };
     }
 
+    settle(): Step | undefined {
+        return defined(this.end) ? refuse() : undefined;
+    }
+
     elidesOnClose(): boolean {
         return missing(this.end);
     }

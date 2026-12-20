@@ -914,7 +914,9 @@ function renderNumber(verb, extra, depthStyle) {
     let { display, tooltip } = computeNumberInfo(val);
 
     let tipAttr = tooltip ? ` data-tooltip="${esc(tooltip).replace(/\n/g, "&#10;")}"` : "";
-    return `<div class="vbox-compound ${extra || ""}"${tipAttr}${depthStyle || ""}>`
+    let annot = constructAnnotation(verb);
+    return `<div class="vbox-compound ${extra || ""}"${tipAttr}${annot.attr}${depthStyle || ""}>`
+        + annot.icon
         + `<div class="vbox-compound-parts">${partsHtml}</div>`
         + `<span class="vbox-word-gloss">${esc(display)}</span>`
         + `<span class="vbox-word-family">NUMBER</span>`

@@ -105,5 +105,5 @@
   note: the reader refuses a hyphen inside a compound prefix; the PEG reads it with a warning
 
 - text: "eni ber ban ban meon"
-  warning: "instead of ni"
+  warning: 'Compound prefix: write "ene" instead of "eni"'
   note: en followed by an attached i-compound should be written ene

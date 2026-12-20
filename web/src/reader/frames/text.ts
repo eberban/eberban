@@ -8,8 +8,9 @@
 // - O: a definable word, then its definition;
 // - NI: a definable word.
 
-import { Frame, fail, refuse, last, replaceLast, defined, missing } from "./frame.ts";
+import { Frame, Refusal, fail, refuse, last, replaceLast, defined, missing } from "./frame.ts";
 import type { Reading, Step } from "./frame.ts";
+import { ResumeFrame } from "./chain.ts";
 import { DefinitionFrame, definitionNode, startsDefinition } from "./definition.ts";
 import { postfixFrame } from "./free.ts";
 import { DefinableFrame } from "./verb.ts";
@@ -32,8 +33,8 @@ export interface OpenSentence {
 }
 
 // Particles that end a quoted text when CAI is elided: they continue a construct the quote is in.
-// A PA resume elides it too.
-export const ELIDES_CAI = ["FI", "VEI", "PEI", "BU", "PA", "DAI"];
+// A PA resume elides it too, once read with its verb.
+export const ELIDES_CAI = ["FI", "VEI", "PEI", "BU", "DAI"];
 
 const ERASED_NEEDS_STARTER = "After erasing a sentence with RA, the following sentence starter cannot be elided (prefix the sentence with A/O/NI)";
 const needsDefinable = (family: string) => `${family} must be followed by a definable word (root, compound, freeform variable or GI, possibly namespaced)`;
@@ -42,7 +43,7 @@ export class TextFrame extends Frame<TextFrame> {
     readonly context: TextContext;
     readonly flags: WordNode[] = [];
     readonly paragraphs: Paragraph[] = [];
-    readonly awaiting?: "sentence" | "post";
+    readonly awaiting?: "sentence" | "post" | "resume";
     readonly open?: OpenSentence;
     // After a sentence erased with RA, the next sentence must have its starter written.
     readonly afterErasure: boolean = false;
@@ -75,6 +76,10 @@ export class TextFrame extends Frame<TextFrame> {
                 : { start, starter: null, restStart: start };
             return this.push(new SentenceFrame(), { awaiting: "sentence", open, afterErasure: false });
         }
+        if (this.context === "quote" && !this.empty && isWord(token, "PA")) {
+            const start = tokenStart(token);
+            return this.push(new ResumeFrame(), { awaiting: "resume", open: { start, starter: null, restStart: start } });
+        }
         return this.context === "root" ? refuse() : this.leaving(token);
     }
 
@@ -93,19 +98,24 @@ export class TextFrame extends Frame<TextFrame> {
     // fails inside the text, which keeps it as gibberish. A quoted text that read nothing cannot
     // elide CAI: an empty quote is written `ca cai`.
     private leaving(token: Token): Step {
-        const quote = this.context === "quote";
-        if (token.kind === "end" || isWord(token, quote ? "CAI" : "DAI")) return refuse();
+        if (token.kind === "end" || isWord(token, this.context === "quote" ? "CAI" : "DAI")) return refuse();
         if (this.elidesCloserBefore(token)) return refuse();
+        throw new Refusal(this.refusalOf(token), token);
+    }
 
+    // Why this quote or parenthetical text cannot read a token that does not close it, with the
+    // sentence being read, if any, still open.
+    refusalOf(token: Token): string {
+        const quote = this.context === "quote";
         const name = tokenName(token);
-        if (this.empty) {
+        if (this.empty && missing(this.open)) {
             const rule = quote ? `CA: a quote starts with a sentence, or is empty as "ca cai"` : "DA: a parenthetical starts with a sentence";
-            return fail(`${name} cannot come right after ${rule}`, token.span);
+            return `${name} cannot come right after ${rule}`;
         }
         const closing = quote ? "the quote" : "the parenthetical";
         const previous = last(last(this.paragraphs)?.sentences ?? []);
-        if (defined(previous) && !("eraser" in previous)) return fail(`${name} cannot continue the sentence or close ${closing}`, token.span);
-        return fail(`${name} cannot start a sentence or close ${closing}`, token.span);
+        if (defined(this.open) || (defined(previous) && !("eraser" in previous))) return `${name} cannot continue the sentence or close ${closing}`;
+        return `${name} cannot start a sentence or close ${closing}`;
     }
 
     childDone(node: Node): Reading {
@@ -115,6 +125,8 @@ export class TextFrame extends Frame<TextFrame> {
             const updated = { ...paragraph, starter: withPost(starter, node) };
             return this.with({ paragraphs: replaceLast(this.paragraphs, updated), awaiting: undefined });
         }
+        // The resume read is given back as a token, to the frames below.
+        if (this.awaiting === "resume") return this.with({ awaiting: undefined, open: undefined });
         return this.withSentence(node).with({ awaiting: undefined, open: undefined });
     }
 

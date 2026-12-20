@@ -54,6 +54,10 @@ export class GrammaticalQuoteFrame extends Frame<GrammaticalQuoteFrame> {
         return this.with({ text });
     }
 
+    settle(): Step | undefined {
+        return defined(this.end) ? refuse() : undefined;
+    }
+
     elidesOnClose(): boolean {
         return missing(this.end);
     }
@@ -91,6 +95,10 @@ export class SingleWordQuoteFrame extends Frame<SingleWordQuoteFrame> {
         return this.consume({ word: token.word, mode: "normal" });
     }
 
+    settle(): Step | undefined {
+        return defined(this.word) ? refuse() : undefined;
+    }
+
     close(): Node {
         if (missing(this.word)) return fail("CI must be followed by a native word, a compound or a borrowing", this.at);
         return { kind: "SingleWordQuote", start: this.start, word: this.word };
@@ -108,6 +116,10 @@ export class ForeignQuoteFrame extends Frame<ForeignQuoteFrame> {
         }
         if (missing(this.content) && token.kind === "foreign") return this.consume({ content: token, mode: "normal" });
         return refuse();
+    }
+
+    settle(): Step | undefined {
+        return defined(this.content) ? refuse() : undefined;
     }
 
     close(): Node {
@@ -135,6 +147,10 @@ export class SpellingQuoteFrame extends Frame<SpellingQuoteFrame> {
             return this.consume({ end: particleNode(token), mode: "normal" });
         }
         return fail("Unclosed spelling quote (missing cei)", token.span);
+    }
+
+    settle(): Step | undefined {
+        return defined(this.end) ? refuse() : undefined;
     }
 
     close(): Node {

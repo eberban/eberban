@@ -51,6 +51,11 @@
         })
     }
 
+    // A compound prefix EN or ER followed by i, which is written e there.
+    function compoundPrefixI(vowel, size) {
+        return `Compound prefix: write "${vowel}${size}e" instead of "${vowel}${size}i"`;
+    }
+
     // Final warnings: those flagged outside foreign quotes are dropped when inside one.
     function final_warnings() {
         return warnings.filter(w => {
@@ -780,9 +785,9 @@ Compound "compound" = W_HyphenPreWord? !i @CompoundInner
 CompoundInner = CompoundN / Compound3 / Compound2
 Compound2 = v:(e/i) W_CompoundPrefixPostHyphen?
     list:CompoundWord|2| { return { family: "Compound", prefix: v, content: list, span: span() }}
-Compound3 = v:(e/i) W_CompoundHyphenInPrefix? W_CompoundIAfterSonorant? n W_CompoundPrefixPostHyphen?
+Compound3 = v:(e/i) W_CompoundHyphenInPrefix? (&(n i) { warn(compoundPrefixI(v, "n")) })? n W_CompoundPrefixPostHyphen?
     list:CompoundWord|3| { return { family: "Compound", prefix: v + "n", content: list, span: span() }}
-CompoundN = v:(e/i) W_CompoundHyphenInPrefix? W_CompoundIAfterSonorant? r W_CompoundPrefixPostHyphen?
+CompoundN = v:(e/i) W_CompoundHyphenInPrefix? (&(r i) { warn(compoundPrefixI(v, "r")) })? r W_CompoundPrefixPostHyphen?
     list:(!CompoundNEnd @CompoundWord)* end:CompoundNEnd
     &{
         if (list.length == 0)
@@ -816,7 +821,6 @@ W_CompoundPrefixPostHyphen = &HyphenChar OH { warn(
 W_CompoundHyphenInPrefix = &HyphenChar OH &(n/r) { warn(
 `Hyphen is not allowed inside the EN/ER prefix of a compound`
 )}
-W_CompoundIAfterSonorant = &( s:(n/r) i { warn(`Use '${s}e' instead of ${s}i`)} )
 
 // # Freeform words ==================================
 

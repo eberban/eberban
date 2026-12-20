@@ -3,10 +3,13 @@
 
 import * as parser from "../grammar/eberban.peggy.js";
 import { read } from "./reader.ts";
-import { readUnit } from "./words.ts";
+import { DIGIT_WORDS, readUnit } from "./words.ts";
 import { wordToken } from "./tokens.ts";
 import { ELIDES_CAI } from "./frames/text.ts";
 import { LETTERS } from "./letters.ts";
+
+// The PEG elides CAI before these words, and before PA alone, without its verb.
+const PEG_ELIDES_CAI = [...ELIDES_CAI, "PA"];
 
 // The units of a text read alone, each with its family: a word's family, RA, RI, or "invalid"
 // for a unit that cannot be read.
@@ -288,10 +291,11 @@ function hasMetadata(node) {
 }
 
 // The tree with the TI word of each digit removed, as the PEG builds it.
+// The tree without the TI word of each digit, kept when it is not the word of the digit's symbol.
 function withoutDigitWords(node) {
     if (Array.isArray(node)) return node.map(withoutDigitWords);
     if (typeof node !== "object" || node === null) return node;
-    const entries = Object.entries(node).filter(([key]) => !(key === "word" && "symbol" in node));
+    const entries = Object.entries(node).filter(([key, value]) => !(key === "word" && "symbol" in node && value === DIGIT_WORDS[node.symbol]));
     return Object.fromEntries(entries.map(([key, value]) => [key, withoutDigitWords(value)]));
 }
 
@@ -331,6 +335,8 @@ const REMOVABLE = [
 export function decidedDivergence(text, peg, result) {
     if (peg.tree === undefined || result.kind !== "tree") return structuralDivergence(text, peg, result);
     if (sortedJson(peg.tree) === sortedJson(result.tree)) return undefined;
+    // The rests are trimmed below: the reader's must be the text as written.
+    if (!restsAsWritten(text, result.tree)) return undefined;
     let pegTree = peg.tree;
     let tree = result.tree;
     const removed = [];
@@ -341,9 +347,42 @@ export function decidedDivergence(text, peg, result) {
         pegTree = cleanPeg;
         tree = clean;
     }
-    if (removed.length === 0) return structuralDivergence(text, peg, result);
-    if (sortedJson(pegTree) === sortedJson(tree)) return removed[0];
-    return structuralDivergence(text, { ...peg, tree: pegTree }, { ...result, tree });
+    if (removed.length > 0 && sortedJson(pegTree) === sortedJson(tree)) return removed[0];
+    const reason = structuralDivergence(text, { ...peg, tree: pegTree }, { ...result, tree });
+    // A structural reason does not cover the sentences after the last one it can concern, in
+    // both trees: a reason may move some of them into a quote.
+    if (reason === undefined) return undefined;
+    const pegEnd = plainEnd(pegTree);
+    const end = plainEnd(tree);
+    const length = Math.min(pegEnd.length, end.length);
+    return sortedJson(pegEnd.slice(pegEnd.length - length)) === sortedJson(end.slice(end.length - length)) ? reason : undefined;
+}
+
+// Whether each text the reader erased as invalid is written as is in the text, followed by
+// characters read as spaces and its RA.
+function restsAsWritten(text, tree) {
+    const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return erasedNodes(tree).every(node => new RegExp(`${escape(node.rest)}[^${WORD_CHARS}]*${escape(String(node.eraser))}`, "i").test(text));
+}
+
+// Kinds of node a decided structural difference can concern.
+const CONCERNED_KINDS = ["GrammaticalQuote", "Parenthetical", "Gibberish", "ForeignQuote", "Foreign Quote"];
+
+// Whether a decided structural difference can concern this sentence: erased, or holding a quote, a
+// parenthetical, gibberish or a chain erased by RI.
+function concerned(node) {
+    if (Array.isArray(node)) return node.some(concerned);
+    if (typeof node !== "object" || node === null) return false;
+    if ("eraser" in node || "erased" in node || CONCERNED_KINDS.includes(node.kind)) return true;
+    return Object.values(node).some(concerned);
+}
+
+// The sentences after the last one a decided structural difference can concern.
+function plainEnd(tree) {
+    const sentences = (tree.paragraphs ?? []).flatMap(p => p.sentences ?? []);
+    let start = sentences.length;
+    while (start > 0 && !concerned(sentences[start - 1])) start--;
+    return sentences.slice(start);
 }
 
 // The reason the reader differs from the PEG by a difference that cannot be removed from the trees.
@@ -371,7 +410,7 @@ function structuralDivergence(text, peg, result) {
         if (peg.error.startsWith(UNMATCHED_RESUME) && erasesFailure(result.tree, UNMATCHED_RESUME)) return "RA erases a PA that resumes nothing";
         if (erasesFailure(result.tree, peg.error)) return "RA recovers from an error of the sentence it erases";
         // The PEG elided CAI right after CA, then failed on the word after the empty quote.
-        if (hasFamilyPair(text, "CA", ELIDES_CAI)) return "an empty quote is written ca cai";
+        if (hasFamilyPair(text, "CA", PEG_ELIDES_CAI)) return "an empty quote is written ca cai";
         if (peg.error.startsWith(END_OF_INPUT) && closesElidedQuote(text)) return ELIDED_ONLY_ABOVE;
         return undefined;
     }
@@ -381,7 +420,7 @@ function structuralDivergence(text, peg, result) {
     if (result.kind === "error" && erasedRest(peg.tree, rest => hasFamily(rest, "CA", "DA"))) return "RA never leaves a quote or parenthetical";
     // The PEG elided CAI before a word from its family alone, then erased that word outside the
     // quote; the reader keeps it in the quote, as no structure outside takes it.
-    if (result.kind === "tree" && hasFamily(text, "CA") && erasedRestOutsideQuotes(peg.tree, rest => ELIDES_CAI.includes(units(rest)[0]?.family))) {
+    if (result.kind === "tree" && hasFamily(text, "CA") && erasedRestOutsideQuotes(peg.tree, rest => PEG_ELIDES_CAI.includes(units(rest)[0]?.family))) {
         return ELIDED_ONLY_ABOVE;
     }
     // The PEG, failing on the sentence, erased up to a RA inside a foreign quote that was closed

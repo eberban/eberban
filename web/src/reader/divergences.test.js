@@ -58,4 +58,30 @@ describe("removable differences", () => {
         const changed = { ...result, tree: replaced(result.tree, "mo", "mi") };
         expect(decidedDivergence("a 3 mo", peg, changed)).toBeUndefined();
     });
+
+    it("check what they remove", () => {
+        const digit = results("a mi 3 mo");
+        expect(decidedDivergence("a mi 3 mo", digit.peg, { ...digit.result, tree: replaced(digit.result.tree, "to", "XX") })).toBeUndefined();
+        const erased = results("a mi nt ra a mo");
+        const longer = { ...erased.result, tree: withRest(erased.result.tree, "mi nt", "mi nt n n") };
+        expect(decidedDivergence("a mi nt ra a mo", erased.peg, longer)).toBeUndefined();
+    });
 });
+
+describe("structural reasons", () => {
+    it.each(["po a mi ra a mo a ke", "a co mi[a]mo [ ra ] mi[x]mi ci ra a ke", "a nt co [x ra a mo a ke"])("do not hide a difference in a later sentence: %s", text => {
+        const { peg, result } = results(text);
+        expect(decidedDivergence(text, peg, result)).toBeDefined();
+        const changed = { ...result, tree: replaced(result.tree, "ke", "keXX") };
+        expect(decidedDivergence(text, peg, changed)).toBeUndefined();
+    });
+});
+
+// The tree with the erased text `from` replaced by `to`.
+function withRest(node, from, to) {
+    if (Array.isArray(node)) return node.map(n => withRest(n, from, to));
+    if (typeof node !== "object" || node === null) return node;
+    const copy = Object.fromEntries(Object.entries(node).map(([key, value]) => [key, withRest(value, from, to)]));
+    if (copy.rest === from) copy.rest = to;
+    return copy;
+}

@@ -102,9 +102,17 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      form a valid text. In the root text, gibberish without `ra` is an error. The PEG fails on
      the whole text instead. Why a warning: the reader's result has no error local to a part of
      the text, and an error in a quote must not leak out of it; a quote may cite invalid text,
-     or text its author believes valid.
+     or text its author believes valid. The warning says why the quote cannot read the word, also
+     when the word left the quote by eliding CAI and failed in a text around (`a mi da a ko ca a
+     ke pei cai dai`: `PEI cannot continue the sentence or close the quote`), and a failure found
+     again in the quote around is warned once. A text left without its closer because that
+     closer was read as gibberish in a quote or parenthetical inside it names that closer in its
+     error (`a pe mian da ca a ke pei dai pei`: `Unclosed parenthetical (missing dai): the dai at
+     [25,28] is read as ungrammatical text in the quote opened at [13,15], which needs its cai
+     first`). mia (2026-12-20): the DAI cannot be elided, so the PEI stays in the quote as
+     gibberish up to the end; the error names the DAI read there.
    - The only empty quote is `ca cai`: CAI is elided (at the end of the text, or before a
-     FI/VEI/PEI/BU/PA/DAI that an open structure outside the quote takes) only once the quote
+     FI/VEI/PEI/BU/DAI, or a PA with its verb, that an open structure outside the quote takes) only once the quote
      read something, whatever it is: a sentence, an
      erased sentence, gibberish, or language flags. After a bare `ca`, any word is gibberish in
      the quote (`ca vi mi`, `ca fi mo`), and `ca` at the end of the text is an unclosed quote.
@@ -132,7 +140,16 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      erased by RI in them, except inside the text of a `ca` quote: a quote is opaque, compared
      as quoted. The PEG compares them. mia (2026-12-01): the PA comparison must ignore attached
      metadata; PA compares only what remains after erasure. A PA inside a quote reads as
-     anywhere else.
+     anywhere else. PA is placed once its verb is read, before the postfixes of the verb, which
+     go on the resume after it is placed: `a mi pa mo de mi` fails at `de`. A verb is read once
+     nothing can extend it: at a particle verb (`a mi pa ke` fails at `ke`), at the closer
+     written of its quote, enumeration or number, but after a definable word only at the next
+     word, which may be PI (`pa mo pi mian`), and after CI only at the quoted word, even when no
+     step can match. PA and its verb leave
+     a quote together: CAI is elided before them only when a chain around places the resume,
+     else they stay in the quote as gibberish (`a mi ca a ke ra pa mo cai`). mia (2026-12-20,
+     translated): even with postfixes, the verb is known missing before them; the whole `pa mo`
+     closes `ca`, else it is not known how far up to go.
    - A number whose parts break the order JU JO JA JE JI (`ja to jo jo`) is an error of the
      sentence, which turns to gibberish: RA erases it like any sentence that fails. The PEG
      fails on the whole text, RA after it or not. mia (2026-12-08, translated): RA must be able
@@ -181,13 +198,16 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      `CEI` once a syllable was read; in a foreign quote `raw text`.
    - A word fails where it breaks a rule, not at a later word: while the reader is reading,
      either some word can follow or the text may end there. So PEI after a BU with no item,
-     a number part out of order, JA without JO, and an incomplete number at JI fail at that
-     word. The one exception is metadata: DI and DU are held until the word they attach to, and
+     a number part out of order (a second JU included), JA without JO, and an incomplete number
+     at JI fail at that word. mia (2026-12-20, translated): J- parts have a strict order. The one
+     exception is metadata: DI and DU are held until the word they attach to, and
      that word refuses them when it cannot carry them, with the error on the metadata
-     (`MI cannot carry this metadata (DI) here`); nothing is tried at the DI. mia (2026-12-09,
+     (`MI cannot carry this metadata (DI) here`); nothing is tried at the DI. A DU not followed
+     by DI fails on that DU (`DU must be followed by DI`). mia (2026-12-09,
      translated): detect the problem at the next word, but give the error with a span on the DI
      before. A digit is decided at its last character: the warning for a `/`, `+` or `*` after
-     it is given when that symbol is read, on the symbol.
+     it is given when that symbol is read, on the symbol, and the warning for a hyphen after it
+     when the next word is read.
    - Limits, each an error on the word that passes it: 1000 levels of the tree open at once, each
      open frame and each open step of a chain counting one (a PA resume goes back to the level of
      the step it resumes, so `a mi pa mi pa mi…` stays flat); a word longer than 200 characters
@@ -196,14 +216,16 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      clean error for a too deeply nested sentence is enough. mia (2026-12-20): one limit for
      frames and chain steps; 100 levels of compounds is already a lot.
    - In a foreign quote with a delimiter, the delimiter closing it is the word right after a `]`,
-     with no space between them; a `]` followed by anything else is content.
+     with no space between them; a `]` followed by anything else is content. The delimiter words
+     keep their warnings (`a co -ki[z]-ki` warns both hyphens).
    - A hyphen after a digit (warned as a minus sign), or after the CEI closing a spelling quote,
      ends the word with a warning, as after any other word. The PEG reads them the same way.
    - Compounds: `e`, `en` and `er` are prefixes, `enXX` always reads `en` then `XX`, `e niXX`
      reads `e` then the particle `ni`. Inside a compound, `u` starts a borrowing (which may end
      with a sonorant), a freeform variable (`i`) is not allowed, and a hyphen right after the
-     prefix is refused. So `a enul mian` is an `en` compound with two words, `ul` and `mian`,
-     where `en` needs three: an error. The PEG reads `nul`, `nil`, `nihu` as particles and
+     prefix is refused. So `a enul mian` reads `en`, then `ul`, which is no word: u starts a
+     borrowing, which needs a vowel after u (the error says so). An `en` or `er` prefix followed
+     by `i` warns to write `ene` (`ere`) instead of `eni` (`eri`), in both parsers. The PEG reads `nul`, `nil`, `nihu` as particles and
      accepts a hyphen before a sonorant (`a -noun`, `a e-nil mian`): PEG bugs from its hyphen
      handling. mia (2026-12-09, translated): "enul" is "en + ul"; i- freeform variables are not
      allowed in compounds; the hyphen is not valid there; the PEG is wrong, because of the

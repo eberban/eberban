@@ -154,6 +154,15 @@ interface Gibberish {
     paragraph?: ParagraphStart;
 }
 
+// The closer of a text around, read as gibberish in a quote or parenthetical inside it.
+interface Trapped {
+    closer: string;
+    span: Span;
+    context: TextContext;
+    // The span of the word opening the quote or parenthetical.
+    opener: Span;
+}
+
 // Where a unit starts and where the unit before it ended, newest first. Shared between states,
 // never changed.
 interface Gap {
@@ -171,6 +180,7 @@ class Reader {
     // RA or RI was the last unit read, metadata aside: no postfix may follow.
     private afterEraser = false;
     private gibberish?: Gibberish;
+    private trapped: readonly Trapped[] = [];
     private gaps?: Gap;
     private warnings: Warning[] = [];
     private result?: ReadResult;
@@ -267,9 +277,11 @@ class Reader {
                 return { from: foreign.span[0] };
             }
             if (foreign.kind === "error") throw new ReadError(foreign.message, foreign.span);
-            this.pos = foreign.span[1];
-            this.gaps = { start: foreign.span[0], before: spacesStart, previous: this.gaps };
-            return { token: foreign, from: foreign.span[0] };
+            const { warnings, ...token } = foreign;
+            this.warnings.push(...warnings);
+            this.pos = token.span[1];
+            this.gaps = { start: token.span[0], before: spacesStart, previous: this.gaps };
+            return { token, from: token.span[0] };
         }
 
         const result = readUnit(this.text, this.pos, this.final, mode === "spelling" ? "spelling" : "normal");
@@ -292,7 +304,8 @@ class Reader {
             case "syllable":
                 return { token: { kind: "syllable", text: unit.text, span: result.span }, from };
             case "end":
-                if (this.holdsMetadata) throw new ReadError("Metadata (DI) must be followed by a word", metadataSpan(this.pre) ?? this.scope?.span ?? result.span);
+                if (defined(this.scope)) throw new ReadError("DU must be followed by DI", this.scope.span);
+                if (this.holdsMetadata) throw new ReadError("Metadata (DI) must be followed by a word", metadataSpan(this.pre) ?? result.span);
                 return { token: { kind: "end", span: result.span }, from };
             case "word": {
                 const token = this.withMetadata(unit.word, mode === "normal");
@@ -308,7 +321,7 @@ class Reader {
     private withMetadata(unitWord: Word, takesMetadata: boolean): Token | undefined {
         const word = wordToken(unitWord, []);
         if (takesMetadata && word.family === "DU") {
-            if (defined(this.scope)) throw new ReadError("DU must be followed by DI", word.span);
+            if (defined(this.scope)) throw new ReadError("DU must be followed by DI", this.scope.span);
             this.scope = word.node;
             return undefined;
         }
@@ -358,7 +371,12 @@ class Reader {
             this.offer(token);
         } catch (e) {
             if (!(e instanceof ReadError)) throw e;
-            this.enterGibberish(this.failedIn(e, onError), e, from);
+            const stack = this.failedIn(e, onError);
+            // A token refused by a text around, after leaving a quote by eliding its CAI, stays
+            // in the quote: the quote says why it cannot read it.
+            const text = stack[innermostText(stack)];
+            const leftQuote = e instanceof FrameError && e.elidedCloser && defined(e.refused) && text instanceof TextFrame;
+            this.enterGibberish(stack, leftQuote ? new ReadError(text.refusalOf(e.refused), e.span) : e, from);
         }
     }
 
@@ -431,7 +449,7 @@ class Reader {
         this.stack = stack;
         this.pre = [];
         this.scope = undefined;
-        this.gibberish = { text, message: error.message, span: error.span, from, open, paragraph };
+        this.gibberish = { text, message: this.explained(error.message), span: error.span, from, open, paragraph };
         this.pos = from;
     }
 
@@ -465,9 +483,31 @@ class Reader {
                     this.closeGibberish(gibberish, wordToken(unit.word, []), read.span);
                     return;
                 }
+                if (unit?.kind === "word" && unit.word.family === "Particle") this.noteTrapped(gibberish, unit.word.word, read.span);
             }
             p = chunkEnd(src, start);
         }
+    }
+
+    // A word of the gibberish that closes a text around: an error for that text left unclosed
+    // names it.
+    private noteTrapped(gibberish: Gibberish, word: string, span: Span): void {
+        const around = this.stack.slice(0, gibberish.text).some(f => f instanceof TextFrame && CLOSERS[f.context] === word);
+        if (!around) return;
+        const text = this.textAt(gibberish.text);
+        const opener = this.stack[gibberish.text - 1]?.at ?? text.at;
+        this.trapped = [...this.trapped, { closer: word, span, context: text.context, opener }];
+    }
+
+    // An error for a text left without its closer, naming that closer when it was read as
+    // gibberish in a quote or parenthetical inside.
+    private explained(message: string): string {
+        const found = [...this.trapped].reverse().find(t => message.endsWith(`(missing ${t.closer})`));
+        if (missing(found)) return message;
+        const [x, y] = found.span;
+        const [a, b] = found.opener;
+        const needs = CLOSERS[found.context] ?? "";
+        return `${message}: the ${found.closer} at [${x},${y}] is read as ungrammatical text in the ${found.context} opened at [${a},${b}], which needs its ${needs} first`;
     }
 
     private pendingAt(pos: number): "pending" {
@@ -496,7 +536,12 @@ class Reader {
         const content = this.raw(text.open?.start ?? gibberish.from, span[0]);
         const outside = this.stack.slice(0, gibberish.text);
         this.stack = [...outside, text.withGibberish(content, gibberish.message)];
-        this.warnings.push({ message: `Ungrammatical text in a ${text.context}: ${gibberish.message}`, span: gibberish.span });
+        // A failure found again in the text around, once this one closed, is warned once.
+        const message = `Ungrammatical text in a ${text.context}: ${gibberish.message}`;
+        const [start, end] = gibberish.span;
+        if (!this.warnings.some(w => w.message === message && w.span[0] === start && w.span[1] === end)) {
+            this.warnings.push({ message, span: gibberish.span });
+        }
         this.gibberish = undefined;
         this.pos = span[1];
         this.afterEraser = false;

@@ -74,6 +74,19 @@ function isMetadata(entry) {
     return result.kind === "unit" && result.unit.kind === "word" && ["DI", "DU"].includes(wordToken(result.unit.word, []).family);
 }
 
+// Whether the words drawn end with PA, SI, ZI or metadata words, then CI: the verb of a resume.
+function resumeQuotes(parts) {
+    if (wordFamily(parts[parts.length - 1]) !== "CI") return false;
+    const before = parts.slice(0, -1).map(wordFamily).reverse().find(f => !["SI", "ZI", "DI", "DU"].includes(f ?? ""));
+    return before === "PA";
+}
+
+// The family of a drawn word, undefined for syllables, raw text and erasers.
+function wordFamily(entry) {
+    const result = readUnit(entry, 0, true);
+    return result.kind === "unit" && result.unit.kind === "word" ? wordToken(result.unit.word, []).family : undefined;
+}
+
 let pools;
 
 // The fuzz words and every particle form, consonant and vowel then an optional vowel or h and
@@ -100,7 +113,8 @@ function wordsByFamily() {
 // A text where each word is a random word of a family the reader accepts next, except one in ten
 // drawn from the word list, so that texts reach deeper than the first misplaced word.
 // `onDeadEnd` gets the text read so far where the reader is reading, `next()` lists nothing and
-// the text cannot end, metadata aside: the word after it refuses it.
+// the text cannot end, metadata aside: the word after it refuses it. A PA verb waiting for the
+// word quoted by CI aside too: its verb is read only with that word.
 export function guidedText(random, onDeadEnd = () => {}) {
     const byFamily = wordsByFamily();
     const n = 1 + random(12);
@@ -108,8 +122,8 @@ export function guidedText(random, onDeadEnd = () => {}) {
     let state = start();
     for (let i = 0; i < n; i++) {
         const next = state.next();
-        const afterMetadata = parts.length > 0 && isMetadata(parts[parts.length - 1]);
-        if (i > 0 && !afterMetadata && state.status.kind === "reading" && next.length === 0 && state.end().kind === "error") onDeadEnd(parts.join(" "));
+        const waits = parts.length > 0 && (isMetadata(parts[parts.length - 1]) || resumeQuotes(parts));
+        if (i > 0 && !waits && state.status.kind === "reading" && next.length === 0 && state.end().kind === "error") onDeadEnd(parts.join(" "));
         const families = next.filter(f => f in byFamily);
         const pool = random(10) === 0 || families.length === 0 ? FUZZ_WORDS : byFamily[families[random(families.length)]];
         const word = pool[random(pool.length)];

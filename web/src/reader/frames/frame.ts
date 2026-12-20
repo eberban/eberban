@@ -40,6 +40,9 @@ export interface Reading {
     startingAt(at: Span): Reading;
     // Levels this frame adds to the tree.
     depth(): number;
+    // The step the frame takes before any other token, when it already knows it: a frame that
+    // can read nothing more refuses, to close at once rather than at the next token.
+    settle(): Step | undefined;
 }
 
 export type Step =
@@ -78,6 +81,10 @@ export abstract class Frame<Self extends Frame<Self>> implements Reading {
         return 1;
     }
 
+    settle(): Step | undefined {
+        return undefined;
+    }
+
     // A copy with some fields changed.
     protected with(changes: Partial<Self>): Self {
         return Object.assign(this.blank(), this, changes);
@@ -112,6 +119,16 @@ export const refuse = (replay?: Token[], frame?: Reading, warnings?: Warning[]):
 
 export function fail(message: string, span: Span): never {
     throw new ReadError(message, span);
+}
+
+// A token that a quote or parenthetical text cannot read, and that does not close it.
+export class Refusal extends ReadError {
+    readonly token: Token;
+
+    constructor(message: string, token: Token) {
+        super(message, token.span);
+        this.token = token;
+    }
 }
 
 // One item, or several as a list, as the tree writes repeated elements.

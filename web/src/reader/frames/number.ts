@@ -45,6 +45,7 @@ export class NumberFrame extends Frame<NumberFrame> {
         }
         if (isWord(token, "JU")) {
             if (current?.kind !== "int" || current.value.length !== 1) return fail("JU must be prefixed by at least one TI", token.span);
+            if (this.parts.some(p => p.kind === "base")) return fail(PART_ORDER_ERROR, token.span);
             const base: Part = { kind: "base", sep: particleNode(token), value: current.value };
             return this.consume({ parts: replaceLast(this.parts, base) });
         }
@@ -76,6 +77,10 @@ export class NumberFrame extends Frame<NumberFrame> {
         if (current?.value.length !== 0) return;
         if (current.kind === "repeat") fail("JA must be followed by at least one TI", span);
         if (current.kind === "magn") fail("JE must be followed by at least one TI", span);
+    }
+
+    settle(): Step | undefined {
+        return defined(this.end) ? refuse() : undefined;
     }
 
     elidesOnClose(): boolean {
@@ -134,6 +139,10 @@ export class BorrowingGroupFrame extends Frame<BorrowingGroupFrame> {
         }
         if (isWord(token, "BE") && this.group.length > 0) return this.consume({ end: particleNode(token) });
         return refuse();
+    }
+
+    settle(): Step | undefined {
+        return defined(this.end) ? refuse() : undefined;
     }
 
     elidesOnClose(): boolean {

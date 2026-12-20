@@ -71,6 +71,11 @@ export class VerbFrame extends Frame<VerbFrame> {
         return this.with({ post: [...this.post, node] });
     }
 
+    // Without postfixes, the verb is read once its base is.
+    settle(): Step | undefined {
+        return defined(this.base) && !this.allowPost ? refuse() : undefined;
+    }
+
     close(): Node {
         if (missing(this.base)) {
             const particle = this.modifiers.length > 0 ? "ZI" : "SI";
@@ -141,6 +146,10 @@ export class InlineAssignmentFrame extends Frame<InlineAssignmentFrame> {
 
     childDone(verb: Node): Reading {
         return this.with({ verb });
+    }
+
+    settle(): Step | undefined {
+        return defined(this.verb) ? refuse() : undefined;
     }
 
     close(): Node {

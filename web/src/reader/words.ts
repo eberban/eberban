@@ -144,7 +144,9 @@ class WordReader {
     // # Units
 
     unit(pos: number): { unit: Unit; span: Span; spaceBefore: boolean } {
-        const spaces = this.spaces(pos);
+        // A digit is decided at its symbol: a hyphen right after it is warned here, as a minus sign.
+        const afterDigit = pos > 0 && this.src.isDigit(pos - 1) ? this.hyphenWarning(pos, MINUS_SIGN) : pos;
+        const spaces = this.spaces(afterDigit);
         const start = spaces.end;
         if (this.src.atEnd(start)) return { unit: { kind: "end" }, span: [start, start], spaceBefore: spaces.space };
 
@@ -155,8 +157,8 @@ class WordReader {
         }
 
         const word = this.attempt(() => this.word(start));
-        if (missing(word)) return this.fail(`"${this.chunk(start)}" is not a valid word`, start, this.chunkEnd(start));
-        // A digit's node spans its symbol; the unit also spans a hyphen after it.
+        if (missing(word)) return this.fail(`"${this.chunk(start)}" is not a valid word${this.whyInvalid(start)}`, start, this.chunkEnd(start));
+        // A digit's node spans its symbol, without a hyphen before it.
         return { unit: { kind: "word", word: word.value }, span: [word.value.span[0], word.end], spaceBefore: spaces.space };
     }
 
@@ -294,9 +296,8 @@ class WordReader {
     private digit(pos: number): Read<Digit> {
         const start = this.hyphenWarning(pos, MINUS_SIGN);
         const symbol = this.src.char(start) ?? "";
-        const end = this.hyphenWarning(start + 1, MINUS_SIGN);
         const word = DIGIT_WORDS[symbol] ?? this.fail(`No TI word for digit ${JSON.stringify(symbol)}`, start, start + 1);
-        return { value: { family: "TI", word, symbol, span: [start, start + 1] }, end };
+        return { value: { family: "TI", word, symbol, span: [start, start + 1] }, end: start + 1 };
     }
 
     private rootWord(pos: number): Read<NativeWord> | undefined {
@@ -525,7 +526,10 @@ class WordReader {
         const size = this.src.letter(hyphen ?? end);
         if (size?.letter === "n" || size?.letter === "r") {
             if (defined(hyphen)) this.fail("Hyphen is not allowed inside the EN/ER prefix of a compound", end, hyphen);
-            if (this.src.letterIn(size.end, "i")) this.warn(`Use '${size.letter}e' instead of ${size.letter}i`, size.start, size.end);
+            if (this.src.letterIn(size.end, "i")) {
+                const sized = `${vowel.letter}${size.letter}`;
+                this.warn(`Compound prefix: write "${sized}e" instead of "${sized}i"`, size.start, size.end);
+            }
             prefix += size.letter;
             end = size.end;
         }
@@ -597,7 +601,8 @@ class WordReader {
         const word = this.attempt(() => this.compoundInner(spaces.end))
             ?? this.bounded(spaces.end, () => this.attempt(() => this.freeform(spaces.end, "u")) ?? this.nativeWord(spaces.end));
         if (missing(word)) {
-            return this.fail(`"${this.chunk(spaces.end)}" is not a valid word inside a compound`, spaces.end, this.chunkEnd(spaces.end));
+            const message = `"${this.chunk(spaces.end)}" is not a valid word inside a compound${this.whyInvalid(spaces.end)}`;
+            return this.fail(message, spaces.end, this.chunkEnd(spaces.end));
         }
         return word;
     }
@@ -845,6 +850,13 @@ class WordReader {
     private sonorant(pos: number): Letter | undefined {
         const l = this.src.letter(pos);
         return defined(l) && isSonorant(l.letter) ? l : undefined;
+    }
+
+    // The reason a chunk that is not a word fails, when it is a borrowing with no vowel (`ul`).
+    private whyInvalid(pos: number): string {
+        const chunk = this.chunk(this.src.skipHyphen(pos)).toLowerCase();
+        if (!chunk.startsWith("u") || /[aeiou]/.test(chunk.slice(1))) return "";
+        return ": u starts a borrowing, which needs a vowel after u";
     }
 
     // Text from pos up to the next space, for error messages.

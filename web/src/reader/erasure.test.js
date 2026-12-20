@@ -318,9 +318,29 @@ describe("gibberish", () => {
         expect(warning("a mi ca do pi cai")).toBe("Ungrammatical text in a quote: PI cannot start a sentence or close the quote");
         expect(warning("a mi ca a mi ra pi cai")).toBe("Ungrammatical text in a quote: PI cannot start a sentence or close the quote");
         expect(warning("a mi ca po pi cai")).toBe("Ungrammatical text in a quote: PI cannot start a sentence or close the quote");
+        // Refused by a parenthetical around, after leaving the quote: the quote keeps it.
+        expect(warning("a mi da a ko ca a ke pa mo cai dai")).toBe("Ungrammatical text in a quote: PA cannot continue the sentence or close the quote");
+        expect(warning("a mi da a ko ca a ke pei cai dai")).toBe("Ungrammatical text in a quote: PEI cannot continue the sentence or close the quote");
     });
 
     it("is not entered on a PA resume, which elides CAI", () => {
         expect(read("a ca a mi pa ca a mi").kind).toBe("tree");
+    });
+
+    it("keeps PA and its verb in the quote when no chain around places them", () => {
+        const warnings = text => read(text).warnings.map(w => w.message);
+        expect(warnings("a mi ca a ke ra pa mo cai")).toEqual([expect.stringMatching(/^Ungrammatical text in a quote: Failed to resume binding/)]);
+        expect(read("a mi ca a ke ra pa mi")).toMatchObject({ kind: "tree", warnings: [] });
+    });
+
+    it("names a closer of a text around read as gibberish, when that text is left unclosed", () => {
+        expect(read("a pe mian da ca a ke pei dai pei")).toMatchObject({
+            kind: "error",
+            message: "Unclosed parenthetical (missing dai): the dai at [25,28] is read as ungrammatical text in the quote opened at [13,15], which needs its cai first",
+        });
+    });
+
+    it("warns once for a failure found again in the quote around", () => {
+        expect(read("a ca a mi pa ca a mi a ke").warnings).toHaveLength(1);
     });
 });

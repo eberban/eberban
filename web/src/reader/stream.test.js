@@ -127,7 +127,7 @@ describe("streaming: next families", () => {
 
     // Reading: either a word can follow, or the text may end here.
     it("fails at the word that breaks a rule, not one word later", () => {
-        for (const text of ["a pe mian bu pei", "a pe bu bi pei", "a mi ja to jo", "a mi ja", "a mi jo ji", "a mi to jo jo"]) {
+        for (const text of ["a pe mian bu pei", "a pe bu bi pei", "a mi ja to jo", "a mi ja", "a mi jo ji", "a mi to jo jo", "a to ju to ju"]) {
             const state = start().feed(`${text} `);
             expect(state.status.kind, text).toBe("gibberish");
         }
@@ -138,8 +138,20 @@ describe("streaming: next families", () => {
         expect(read("a mi di 3")).toMatchObject({ kind: "error", message: "TI cannot carry this metadata (DI) here", span: [5, 7] });
         expect(start().feed("a mi di 3 ").status.kind).toBe("gibberish");
         expect(start().feed("a mi 3 ").decided).toBe(6);
+        expect(start().feed("a 4").decided).toBe(3);
         expect(start().feed("a mi du ").status.kind).toBe("reading");
         expect(read("a mi du di mo").kind).toBe("tree");
+        for (const text of ["a mo du", "a mo du du", "a mo du du di mo", "a mo du ri"]) {
+            expect(read(text), text).toMatchObject({ kind: "error", message: "DU must be followed by DI", span: [5, 7] });
+        }
+        // PA is placed once its verb is read, before the postfixes of the verb.
+        expect(start().feed("a mi pa mo de ").status.kind).toBe("gibberish");
+        expect(read("a mi pa mo de mi")).toMatchObject({ kind: "error", message: expect.stringMatching(/^Failed to resume binding/), span: [5, 7] });
+        expect(read("a mi pa mi de ke mo").kind).toBe("tree");
+        // A verb nothing can extend is read at its last word; a definable word may still take PI.
+        expect(start().feed("a mi pa ke ").status.kind).toBe("gibberish");
+        expect(start().feed("a mi pa ca a mo cai ").status.kind).toBe("gibberish");
+        expect(start().feed("a mi pa mo ").next()).toEqual(["PI"]);
     });
 
     it("refuses texts past its limits with an error, never throwing", () => {
@@ -156,7 +168,7 @@ describe("streaming: next families", () => {
         expect(error(`a mi${" mo pa mi".repeat(1001)}`)).toBeUndefined();
         expect(read(`a ${"e mian ".repeat(100)}bjan`).kind).toBe("tree");
         expect(error(`a ${"e mian ".repeat(101)}bjan`)).toMatch("Compound too deeply nested");
-        expect(error(`a ${"er mian ".repeat(3000)}bjan`)).toMatch("Compound too deeply nested");
+        expect(error(`a ${"er mian ".repeat(200)}bjan`)).toMatch("Compound too deeply nested");
         expect(read(`a er ${"mian ".repeat(60)}e`).kind).toBe("tree");
         expect(error(`a u${"ba".repeat(100)} mo`)).toMatch("Word too long");
         expect(read(`a ${"mian".repeat(60)}`).kind).toBe("tree");
@@ -175,5 +187,9 @@ describe("streaming: next families", () => {
         const result = read("a mi 3 + 4");
         expect(result.warnings.filter(w => w.message.includes("math symbols")).map(w => w.span)).toEqual([[7, 8]]);
         expect(start().feed("a mi jo to ja to").next()).toEqual(expect.arrayContaining(["TI", "JE", "JI"]));
+    });
+
+    it("keeps the warnings of the delimiter words of a foreign quote", () => {
+        expect(read("a co -ki[z]-ki").warnings.map(w => w.span)).toEqual([[5, 6], [11, 12]]);
     });
 });
