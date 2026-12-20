@@ -177,6 +177,19 @@ function erasesUnclosedPostfixes(pegTree, tree) {
     });
 }
 
+// Whether the reader kept on an erased starter a parenthetical holding no sentence, which the PEG
+// moved to the erased text: an erased text of the reader is a shorter end of the PEG's, which
+// starts with its DA.
+function keepsEmptyParenthetical(pegTree, tree) {
+    const pegErased = erasedNodes(pegTree);
+    return erasedNodes(tree).some((node, i) => {
+        const peg = pegErased[i];
+        if (peg === undefined || peg.rest === node.rest || !peg.rest.endsWith(node.rest)) return false;
+        const post = node.starter?.post ?? [];
+        return units(peg.rest)[0]?.family === "DA" && post.some(p => p.kind === "Parenthetical" && p.content?.paragraphs === null);
+    });
+}
+
 // The chains erased by RI, and whether a BI negates the rest of a chain.
 function riErasures(node) {
     if (Array.isArray(node)) return node.reduce((n, item) => n + riErasures(item), 0);
@@ -385,6 +398,7 @@ function structuralDivergence(text, peg, result) {
     if (result.kind === "tree" && erasesQuotedGibberish(result.tree)) return "quotes and parentheticals keep the text they cannot read";
     if (result.kind === "tree" && erasesParagraphStart(result.tree)) return "RA on the first sentence of a paragraph erases its PO";
     if (result.kind === "tree" && erasesUnclosedPostfixes(peg.tree, result.tree)) return "RA erases postfixes no word closed";
+    if (result.kind === "tree" && keepsEmptyParenthetical(peg.tree, result.tree)) return "an erased starter keeps a parenthetical holding no sentence";
     if (elidesEmptyQuote(peg.tree)) return "an empty quote is written ca cai";
     if (result.kind === "error" && result.message === UNCLOSED_SPELLING && hasFamily(text, "RA")) return "RA is a syllable in a spelling quote";
     if (result.kind === "error" && result.message === UNCLOSED_PARENTHETICAL && hasFamily(text, "RA")) return "RA in a parenthetical erases inside it only";

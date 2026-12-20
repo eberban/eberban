@@ -147,11 +147,28 @@ describe("streaming: next families", () => {
             const result = read(text);
             return result.kind === "error" ? result.message : undefined;
         };
-        expect(error(`a ${"mian ".repeat(1001)}`)).toMatch("Chain too long");
-        expect(read(`a ${"mian ".repeat(1000)}`).kind).toBe("tree");
+        expect(error(`a ${"mian ".repeat(1001)}`)).toMatch("Sentence too deeply nested");
+        expect(read(`a ${"mian ".repeat(990)}`).kind).toBe("tree");
         expect(error(`a mian ${"vi mian ".repeat(1001)}`)).toMatch("Sentence too deeply nested");
-        expect(error(`a ${"mian".repeat(60)}`)).toMatch("Word too long");
+        // Frames and chain steps count together.
+        expect(error(`a ${`${"mian ".repeat(300)}pe `.repeat(4)}mian`)).toMatch("Sentence too deeply nested");
+        expect(read(`a mi${" pa mi".repeat(3000)}`).kind).toBe("tree");
+        expect(error(`a mi${" mo pa mi".repeat(1001)}`)).toBeUndefined();
+        expect(read(`a ${"e mian ".repeat(100)}bjan`).kind).toBe("tree");
+        expect(error(`a ${"e mian ".repeat(101)}bjan`)).toMatch("Compound too deeply nested");
+        expect(error(`a ${"er mian ".repeat(3000)}bjan`)).toMatch("Compound too deeply nested");
+        expect(read(`a er ${"mian ".repeat(60)}e`).kind).toBe("tree");
+        expect(error(`a u${"ba".repeat(100)} mo`)).toMatch("Word too long");
+        expect(read(`a ${"mian".repeat(60)}`).kind).toBe("tree");
         expect(start().feed(`a ${"mian ".repeat(1001)}`).next()).toEqual(["RA"]);
+    });
+
+    it("decides a word limit at every split of the text", () => {
+        const json = r => JSON.stringify(r.kind === "error" ? { message: r.message, span: r.span } : r.tree);
+        for (const text of [`a ${"3".repeat(201)}`, `a ${"mi".repeat(101)} mo`, `a u${"ba".repeat(100)} mo`]) {
+            const whole = json(read(text));
+            for (let i = 1; i < text.length; i++) expect(json(start().feed(text.slice(0, i)).feed(text.slice(i)).end())).toBe(whole);
+        }
     });
 
     it("places the math symbol warning on the symbol", () => {

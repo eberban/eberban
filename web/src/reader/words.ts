@@ -12,7 +12,7 @@ import {
     hasInitialShape, hasMedialShape, invalidPair, isConsonant, isConsonantSonorantMedial, isLiquid,
     isSonorant, isVoicedInitial, isVowel,
 } from "./letters.ts";
-import { Source } from "./source.ts";
+import { PastLimit, Source } from "./source.ts";
 import type { Letter, Span } from "./source.ts";
 import { defined, missing } from "./util.ts";
 
@@ -100,9 +100,12 @@ interface Read<T> {
 
 const H_BETWEEN_VOWELS = "h can only appear between vowels";
 
-// Words are read recursively: longer runs of letters without a space are refused.
+// Words are read recursively: longer words and deeper compounds are refused. A compound is not
+// limited in length, each word in it is.
 const MAX_WORD_LENGTH = 200;
-const WORD_TOO_LONG = `Word too long (more than ${MAX_WORD_LENGTH} characters without a space)`;
+const WORD_TOO_LONG = `Word too long (more than ${MAX_WORD_LENGTH} characters)`;
+const MAX_COMPOUND_DEPTH = 100;
+const COMPOUND_TOO_DEEP = `Compound too deeply nested (more than ${MAX_COMPOUND_DEPTH} levels)`;
 
 const HYPHEN_PRE_WORD = "Hyphen is not allowed at the start of a word";
 const HYPHEN_POST_WORD = "Hyphen is not allowed at the end of a word";
@@ -132,6 +135,7 @@ const FREEFORMS = {
 class WordReader {
     readonly warnings: Warning[] = [];
     private readonly src: Source;
+    private compoundDepth = 0;
 
     constructor(src: Source) {
         this.src = src;
@@ -150,8 +154,6 @@ class WordReader {
             if (defined(eraser)) return { unit: eraser.value, span: [start, eraser.end], spaceBefore: true };
         }
 
-        const written = this.writtenEnd(start);
-        if (written - start > MAX_WORD_LENGTH) return this.fail(WORD_TOO_LONG, start, written);
         const word = this.attempt(() => this.word(start));
         if (missing(word)) return this.fail(`"${this.chunk(start)}" is not a valid word`, start, this.chunkEnd(start));
         // A digit's node spans its symbol; the unit also spans a hyphen after it.
@@ -276,14 +278,16 @@ class WordReader {
             case "e":
                 return this.compound(pos);
             case "i":
-            case "u":
-                return this.freeform(pos, first.letter);
+            case "u": {
+                const prefix = first.letter;
+                return this.bounded(pos, () => this.freeform(pos, prefix));
+            }
             case "a":
             case "o":
             case "n":
-                return this.particleWord(pos);
+                return this.bounded(pos, () => this.particleWord(pos));
             default:
-                return this.attempt(() => this.rootWord(pos)) ?? this.attempt(() => this.particleWord(pos));
+                return this.bounded(pos, () => this.nativeWord(pos));
         }
     }
 
@@ -505,7 +509,16 @@ class WordReader {
     private compoundInner(pos: number): Read<Compound> | undefined {
         const vowel = this.src.letter(pos);
         if (vowel?.letter !== "e" && vowel?.letter !== "i") return undefined;
+        if (this.compoundDepth >= MAX_COMPOUND_DEPTH) return this.fail(COMPOUND_TOO_DEEP, vowel.start, vowel.end);
+        this.compoundDepth++;
+        try {
+            return this.compoundLevel(pos, vowel);
+        } finally {
+            this.compoundDepth--;
+        }
+    }
 
+    private compoundLevel(pos: number, vowel: Letter): Read<Compound> {
         let prefix = vowel.letter;
         let end = vowel.end;
         const hyphen = this.src.hyphen(end);
@@ -582,8 +595,7 @@ class WordReader {
             );
         }
         const word = this.attempt(() => this.compoundInner(spaces.end))
-            ?? this.attempt(() => this.freeform(spaces.end, "u"))
-            ?? this.nativeWord(spaces.end);
+            ?? this.bounded(spaces.end, () => this.attempt(() => this.freeform(spaces.end, "u")) ?? this.nativeWord(spaces.end));
         if (missing(word)) {
             return this.fail(`"${this.chunk(spaces.end)}" is not a valid word inside a compound`, spaces.end, this.chunkEnd(spaces.end));
         }
@@ -840,13 +852,6 @@ class WordReader {
         return this.src.text.slice(pos, this.chunkEnd(pos));
     }
 
-    // The end of the characters written from pos up to a space, in the text read so far.
-    private writtenEnd(pos: number): number {
-        let end = pos;
-        while (end < this.src.text.length && !this.src.isSpaceChar(end)) end++;
-        return end;
-    }
-
     private chunkEnd(pos: number): number {
         let end = pos;
         while (!this.src.atEnd(end) && !this.src.isSpaceChar(end)) end++;
@@ -869,6 +874,17 @@ class WordReader {
         if (missing(end) || (defined(after) && !after(end))) return pos;
         this.warn(message, pos, end);
         return end;
+    }
+
+    // Read a word starting at pos, refused when reading it looks past MAX_WORD_LENGTH characters.
+    private bounded<T>(pos: number, read: () => T): T {
+        const limit = pos + MAX_WORD_LENGTH + 1;
+        try {
+            return this.src.within(limit, read);
+        } catch (e) {
+            if (e instanceof PastLimit) return this.fail(WORD_TOO_LONG, pos, limit);
+            throw e;
+        }
     }
 
     // Read with a rule that may not match; its warnings are kept only when it does.

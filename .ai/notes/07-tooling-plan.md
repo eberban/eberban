@@ -152,7 +152,8 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      written CAI closes the quote. Before a word that fails, a postfix on a sentence starter
      whose closing would elide a terminator (`a de pe mi nt`) stays open and goes to the rest;
      it closes that way only at RA or at the end of the text. A postfix that closes without
-     eliding anything (`a de ci co [bdan]`) stays on the starter. The PEG elides CAI from the family alone and fails on the whole text
+     eliding anything (`a de ci co [bdan]`, `a da dohi dai nt`) stays on the starter; the PEG
+     moves a parenthetical holding no sentence to the rest. The PEG elides CAI from the family alone and fails on the whole text
      (`There is no DA scope still open`). mia (2026-12-09, translated): elision exists because
      there is an open structure above to attach to; eliding from the family alone, without
      checking that the word continues a structure above, is a big mistake.
@@ -187,9 +188,13 @@ incremental reader agreed on 2026-11-30. Items 1, 2, 3 and 7 are implemented; th
      translated): detect the problem at the next word, but give the error with a span on the DI
      before. A digit is decided at its last character: the warning for a `/`, `+` or `*` after
      it is given when that symbol is read, on the symbol.
-   - Limits, each an error on the word that passes it: 1000 open frames (nesting), 1000 steps in
-     a chain, 200 characters without a space. mia (2026-12-09, translated): beyond that the sentences are
-     not possible; a clean error for a too deeply nested sentence is enough.
+   - Limits, each an error on the word that passes it: 1000 levels of the tree open at once, each
+     open frame and each open step of a chain counting one (a PA resume goes back to the level of
+     the step it resumes, so `a mi pa mi pa mi…` stays flat); a word longer than 200 characters
+     (`333…` and `mimimi…` are short words; in a compound each word counts alone); 100 levels of
+     nested compounds. mia (2026-12-09, translated): beyond that the sentences are not possible; a
+     clean error for a too deeply nested sentence is enough. mia (2026-12-20): one limit for
+     frames and chain steps; 100 levels of compounds is already a lot.
    - In a foreign quote with a delimiter, the delimiter closing it is the word right after a `]`,
      with no space between them; a `]` followed by anything else is content.
    - A hyphen after a digit (warned as a minus sign), or after the CEI closing a spelling quote,

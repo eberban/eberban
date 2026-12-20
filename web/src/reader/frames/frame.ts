@@ -38,6 +38,8 @@ export interface Reading {
     // The node read by the child frame pushed last.
     childDone(node: Node): Reading;
     startingAt(at: Span): Reading;
+    // Levels this frame adds to the tree.
+    depth(): number;
 }
 
 export type Step =
@@ -70,6 +72,10 @@ export abstract class Frame<Self extends Frame<Self>> implements Reading {
 
     startingAt(at: Span): Self {
         return Object.assign(this.blank(), this, { at });
+    }
+
+    depth(): number {
+        return 1;
     }
 
     // A copy with some fields changed.

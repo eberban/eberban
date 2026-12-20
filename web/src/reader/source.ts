@@ -18,10 +18,14 @@ export interface Letter {
 const HYPHENS = "‐-";
 const DIGITS = "0123456789";
 
+// Thrown by a read at or past the limit set by `within`.
+export class PastLimit extends Error {}
+
 export class Source {
     readonly text: string;
     readonly final: boolean;
     private touched = false;
+    private limit = Number.POSITIVE_INFINITY;
 
     constructor(text: string, final: boolean) {
         this.text = text;
@@ -38,7 +42,19 @@ export class Source {
             this.touched = true;
             return undefined;
         }
+        if (pos >= this.limit) throw new PastLimit();
         return this.text[pos];
+    }
+
+    // `read`, with every read from `limit` on refused by a PastLimit.
+    within<T>(limit: number, read: () => T): T {
+        const outer = this.limit;
+        this.limit = limit;
+        try {
+            return read();
+        } finally {
+            this.limit = outer;
+        }
     }
 
     atEnd(pos: number): boolean {

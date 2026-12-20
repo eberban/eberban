@@ -6,10 +6,10 @@ import type { Node, Token } from "../tokens.ts";
 import { ReadError } from "../words.ts";
 import type { Warning } from "../words.ts";
 
-// Frames open at once: deeper texts are refused rather than overflowing the tools reading their
-// tree.
+// Levels of the tree open at once, frames and chain steps: deeper texts are refused rather than
+// overflowing the tools reading their tree.
 export const MAX_DEPTH = 1000;
-const TOO_DEEP = `Sentence too deeply nested (more than ${MAX_DEPTH} open structures)`;
+const TOO_DEEP = `Sentence too deeply nested (more than ${MAX_DEPTH} open structures and chain steps)`;
 
 // Upper bound on frame steps for one token, against a frame that would never decide: closing
 // every open frame takes one step each, plus the steps of the tokens given back.
@@ -69,7 +69,7 @@ function feedFrom(token: Token, progress: Progress): Fed {
         if (step.kind === "consume") {
             stack = [...below, step.frame];
         } else if (step.kind === "push") {
-            if (stack.length >= MAX_DEPTH) throw new ReadError(TOO_DEEP, current.span);
+            if (stack.reduce((n, frame) => n + frame.depth(), 0) >= MAX_DEPTH) throw new ReadError(TOO_DEEP, current.span);
             stack = [...below, step.frame, step.child.startingAt(current.span)];
             if (step.consumed !== true) queue.unshift(...(step.replay ?? []), current);
         } else {
